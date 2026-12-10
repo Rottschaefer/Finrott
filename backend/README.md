@@ -1,39 +1,52 @@
-<h1 align="center">
-     Finrott - Back End
-</h1>
+# Finrott Backend (FastAPI)
 
-<h4 align="left">
-    Back End that handles a CRUD of personal financial transactions, specially used for the Finrott Front End in this repo: https://github.com/Rottschaefer/Finrott
-</h4>
+API REST do **Finrott** construída com **Python 3.12 + FastAPI + SQLModel**, mantendo compatibilidade direta com o banco PostgreSQL de produção (Heroku) e com o frontend React em `../frontend`.
 
+## Estrutura
 
-##  🕵About
+```text
+app/
+├── main.py                  # Ponto de entrada FastAPI, CORS, /up e registro dos routers
+├── config.py                # Leitura de variáveis de ambiente (.env / Heroku)
+├── database.py              # Conexão SQLModel (PostgreSQL ou SQLite) e sessão por request
+├── security.py              # Senhas bcrypt ($2a$/$2b$) e autenticação JWT
+├── models.py                # Tabelas do banco (users, accounts, banks, transactions, fixed_transactions)
+├── schemas.py               # Contratos JSON de entrada e saída (compatíveis com o frontend)
+└── routers/
+    ├── auth.py              # POST /auth/login
+    ├── users.py             # POST /users, GET /users/me
+    ├── accounts.py          # CRUD /accounts
+    ├── banks.py             # CRUD /banks
+    ├── transactions.py      # CRUD /transactions e agregações /categories/transactions
+    └── fixed_transactions.py# CRUD /fixed_transactions e soma /categories/fixed_transactions
+```
 
-Back End using RubyOnRails and PostegresSQL that supports different users, using JWT tokens and the BCrypt gem, and enables the user to input their financial transactions and keep track of them.
+## Desenvolvimento Local
 
-##  👩🏾Who does
+1. **(Opcional) Subir PostgreSQL via Docker na raiz do monorepo:**
+   ```bash
+   docker compose up -d
+   ```
 
-- Eduardo Rottschaefer Oliveira
+2. **Configurar variáveis locais:**
+   ```bash
+   cd backend
+   cp .env.example .env
+   ```
 
-Conect with me on LinkedIn! - https://www.linkedin.com/in/eduardo-rottschaefer
+3. **Instalar dependências e subir a API com reload automático:**
+   ```bash
+   uv sync
+   uv run uvicorn app.main:app --reload --port 8000
+   ```
+   - Documentação interativa (Swagger): `http://localhost:8000/docs`
+   - Healthcheck: `http://localhost:8000/up`
 
----
+## Rodando os Testes
 
-## 👨‍💻Technologies and Structures
+Os testes usam SQLite em memória (não precisam do Docker ligado):
 
-- [x] Ruby
-- [x] RubyOnRails
-- [x] PostegresSQL
-- [x] BCrypt
-- [x] JWT Tokens 
-
-## 🔗Link to use
-
-- For securities measures, send a message to my profile on LinkedIn to get the **Path to use the API via HTTP**
-
----
-
-## 📝License
-
-This project is under the MIT license [MIT](./LICENSE).
-
+```bash
+cd backend
+uv run pytest -v
+```

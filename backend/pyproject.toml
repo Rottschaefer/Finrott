@@ -1,0 +1,26 @@
+[project]
+name = "finrott-backend"
+version = "0.1.0"
+description = "API FastAPI do Finrott — compatível com o banco PostgreSQL e o frontend React"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "bcrypt>=4.2.0",
+    "email-validator>=2.2.0",
+    "fastapi>=0.115.0",
+    "psycopg[binary]>=3.2.0",
+    "pydantic-settings>=2.6.0",
+    "pyjwt>=2.9.0",
+    "sqlmodel>=0.0.22",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27.0",
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
