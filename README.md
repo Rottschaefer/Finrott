@@ -5,8 +5,6 @@ Finrott is a personal finance and expense tracking web application built as a fu
 ## Live Environment
 
 - **Web Application (Vercel):** https://finrott.vercel.app
-- **API Interactive Documentation (Swagger UI on Heroku):** https://finrott-backend-rails-0065747041b6.herokuapp.com/docs
-- **API Healthcheck:** https://finrott-backend-rails-0065747041b6.herokuapp.com/up
 
 ---
 
@@ -94,7 +92,6 @@ Finrott/
     │       ├── auth.py              # Login with credentials or existing JWT token
     │       ├── users.py             # User registration and authenticated profile (/users/me)
     │       ├── accounts.py          # User bank accounts CRUD merged with bank visual metadata
-    │       ├── banks.py             # Financial institutions metadata CRUD
     │       ├── transactions.py      # Variable transactions CRUD and monthly category aggregations
     │       └── fixed_transactions.py# Recurring monthly expenses CRUD and total aggregation
     └── tests/
@@ -178,28 +175,25 @@ erDiagram
 ```
 
 ### Schema Notes
-- **`users`:** Stores lowercase-normalized unique emails and `bcrypt` password hashes (`password_digest`, supporting both `$2a$` and `$2b$` prefixes).
+- **`users`:** Stores lowercase-normalized unique emails and `bcrypt` password hashes (`password_digest`).
 - **`accounts` and `banks`:** Each account belongs to a user (`accounts.user_id`) and optionally links to a `banks` row (`accounts.bank_id`) via a `LEFT OUTER JOIN` to resolve visual card attributes such as `primary_color` without duplicating institution metadata.
 - **`transactions` vs. `fixed_transactions`:** Variable transactions are queried within `[month_start, next_month_start)` bounds on `transactions.date` and aggregated per `(category_id, category)`, whereas `fixed_transactions` represent recurring monthly commitments summed across active records for the user.
-- **Legacy Column Compatibility:** Because the PostgreSQL database originated from an earlier Rails schema, `accounts.user_id` is stored as `INTEGER` while `transactions.user_id` and `fixed_transactions.user_id` are stored as `VARCHAR`, and timestamps use `TIMESTAMP WITHOUT TIME ZONE` (`NaiveDatetime` in SQLModel).
 
 ---
 
 ## API Endpoints Overview
 
-All endpoints except `GET /up`, `POST /users`, and credential-based `POST /auth/login` require a valid JWT passed in the `Authorization` header (supports both `Authorization: Bearer <token>` and `Authorization: <token>`).
+All endpoints except `GET /up`, `POST /users`, and credential-based `POST /auth/login` require a valid JWT passed in the `Authorization` header.
 
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/up` | Public | Healthcheck endpoint returning `{"status": "ok"}` |
 | `POST` | `/users` | Public | Register a new user and return a signed JWT |
 | `GET` | `/users/me` | Required | Retrieve the authenticated user's public profile |
-| `POST` | `/auth/login` | Public / Token | Authenticate via `{ auth: { email, password } }` or refresh via `Authorization` header |
+| `POST` | `/auth/login` | Public / Token | Authenticate via credentials or refresh session via `Authorization` header |
 | `GET` | `/accounts` | Required | List authenticated user's accounts joined with bank color metadata |
-| `POST` | `/accounts` | Required | Create a bank account (automatically links or creates bank color metadata) |
+| `POST` | `/accounts` | Required | Create a bank account for the authenticated user |
 | `GET / PUT / DELETE` | `/accounts/{account_id}` | Required | Retrieve, update, or delete an account owned by the user |
-| `GET / POST` | `/banks` | Required | List or create bank metadata records |
-| `GET / PUT / DELETE` | `/banks/{bank_id}` | Required | Retrieve, update, or delete a bank metadata record |
 | `GET` | `/transactions` | Required | List all variable transactions belonging to the authenticated user |
 | `POST` | `/transactions` | Required | Create a single transaction or a batch (`{ transactions: [...] }`) |
 | `GET / PUT / DELETE` | `/transactions/{transaction_id}` | Required | Retrieve, update, or delete a transaction owned by the user |
@@ -278,20 +272,20 @@ npm test
 
 ### Backend (`backend/.env` / Heroku Config Vars)
 
-| Variable | Required | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | Yes | `postgresql+psycopg://finrott:finrott@localhost:5432/finrott_dev` | Database connection URL (`postgres://` URLs from Heroku are automatically normalized to `postgresql+psycopg://`) |
-| `JWT_KEY` | Yes | Dev fallback | HMAC-SHA256 secret key used to sign and verify JWT tokens |
-| `JWT_EXPIRATION_DAYS` | No | `30` | Validity window (in days) for newly issued JWT tokens |
-| `CORS_ORIGINS` | No | `*` | Comma-separated list of allowed CORS origins (or `*`) |
-| `AUTO_CREATE_TABLES` | No | `true` | Runs non-destructive `SQLModel.metadata.create_all` on startup |
-| `APP_BASE` | Heroku only | `backend` | Instructs `heroku-buildpack-monorepo` to deploy `backend/` as the app root |
+| Variable | Required | Description |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | Yes | PostgreSQL connection URL (`postgres://` URLs from Heroku are automatically normalized to `postgresql+psycopg://`) |
+| `JWT_KEY` | Yes | Secret key (minimum 32 bytes recommended) used to sign and verify JWT tokens |
+| `JWT_EXPIRATION_DAYS` | No | Validity window (in days) for issued JWT tokens (defaults to `30`) |
+| `CORS_ORIGINS` | No | Comma-separated list of allowed frontend CORS origins |
+| `AUTO_CREATE_TABLES` | No | Runs non-destructive `SQLModel.metadata.create_all` on startup in local development |
+| `APP_BASE` | Heroku only | Set to `backend` so `heroku-buildpack-monorepo` deploys `backend/` as the app root |
 
 ### Frontend (`frontend/.env` / Vercel Environment Variables)
 
-| Variable | Required | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `VITE_API_BASE_URL` | No | Production Heroku URL | Base URL of the FastAPI backend |
+| Variable | Required | Description |
+| :--- | :--- | :--- |
+| `VITE_API_BASE_URL` | Yes | Base URL of the FastAPI backend |
 
 ---
 
