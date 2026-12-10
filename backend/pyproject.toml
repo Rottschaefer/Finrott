@@ -1,8 +1,7 @@
 [project]
 name = "finrott-backend"
 version = "0.1.0"
-description = "API FastAPI do Finrott — compatível com o banco PostgreSQL e o frontend React"
-readme = "README.md"
+description = "Finrott FastAPI backend service"
 requires-python = ">=3.12"
 dependencies = [
     "bcrypt>=4.2.0",
