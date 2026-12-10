@@ -1,0 +1,36 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Configurações carregadas de variáveis de ambiente ou arquivo .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    DATABASE_URL: str = "postgresql+psycopg://finrott:finrott@localhost:5432/finrott_dev"
+    JWT_KEY: str = "dev-finrott-secret-key-change-me-in-production-32b"
+    JWT_EXPIRATION_DAYS: int = 30
+    CORS_ORIGINS: str = "*"
+    AUTO_CREATE_TABLES: bool = True
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        """Normaliza URLs postgres:// ou postgresql:// (padrão Heroku) para psycopg v3."""
+        url = self.DATABASE_URL.strip()
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+psycopg://", 1)
+        if url.startswith("postgresql://"):
+            return url.replace("postgresql://", "postgresql+psycopg://", 1)
+        return url
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        if self.CORS_ORIGINS.strip() == "*":
+            return ["*"]
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+
+settings = Settings()
