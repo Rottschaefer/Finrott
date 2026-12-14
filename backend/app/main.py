@@ -11,6 +11,7 @@ from app.routers import accounts, auth, banks, fixed_transactions, transactions,
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    print("Initializing Finrott backend...")
     if settings.AUTO_CREATE_TABLES:
         init_db()
     yield
