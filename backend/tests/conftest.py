@@ -1,4 +1,7 @@
 from collections.abc import Generator
+import os
+
+os.environ.setdefault("JWT_KEY", "test-only-jwt-key-32-bytes-minimum-length")
 
 from fastapi.testclient import TestClient
 import pytest
