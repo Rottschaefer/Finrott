@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,7 +12,7 @@ class Settings(BaseSettings):
     )
 
     DATABASE_URL: str = "postgresql+psycopg://finrott:finrott@localhost:5432/finrott_dev"
-    JWT_KEY: str = "dev-finrott-secret-key-change-me-in-production-32b"
+    JWT_KEY: str = Field(..., min_length=1)
     JWT_EXPIRATION_DAYS: int = 30
     CORS_ORIGINS: str = "*"
     AUTO_CREATE_TABLES: bool = True

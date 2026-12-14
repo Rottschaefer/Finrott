@@ -105,3 +105,14 @@ def test_legacy_rails_bcrypt_and_raw_jwt_compatibility(
 def test_rejects_unauthorized_requests(client: TestClient) -> None:
     assert client.get("/accounts").status_code == 401
     assert client.post("/auth/login", json={}).status_code == 401
+
+
+def test_settings_requires_jwt_key(monkeypatch) -> None:
+    from pydantic import ValidationError
+    import pytest
+
+    from app.config import Settings
+
+    monkeypatch.delenv("JWT_KEY", raising=False)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
