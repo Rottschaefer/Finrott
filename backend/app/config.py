@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+psycopg://finrott:finrott@localhost:5432/finrott_dev"
     JWT_KEY: str = Field(..., min_length=1)
     JWT_EXPIRATION_DAYS: int = 30
-    CORS_ORIGINS: str = "*"
+    CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,https://finrott.vercel.app"
     AUTO_CREATE_TABLES: bool = True
 
     @property

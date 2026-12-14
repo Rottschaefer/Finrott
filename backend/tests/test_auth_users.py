@@ -116,3 +116,14 @@ def test_settings_requires_jwt_key(monkeypatch) -> None:
     monkeypatch.delenv("JWT_KEY", raising=False)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_cors_allows_only_configured_origins(client: TestClient) -> None:
+    allowed_prod = client.get("/up", headers={"Origin": "https://finrott.vercel.app"})
+    assert allowed_prod.headers.get("access-control-allow-origin") == "https://finrott.vercel.app"
+
+    allowed_local = client.get("/up", headers={"Origin": "http://localhost:3000"})
+    assert allowed_local.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+    disallowed = client.get("/up", headers={"Origin": "https://evil.example.com"})
+    assert "access-control-allow-origin" not in disallowed.headers
