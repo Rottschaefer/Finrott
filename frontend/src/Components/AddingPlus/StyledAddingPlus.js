@@ -8,7 +8,7 @@ export const StyledPlusDiv = styled.div`
   z-index: 90;
 
   @media (max-width: 640px) {
-    bottom: 5.25rem;
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
     right: 0.9rem;
   }
 `;

@@ -52,6 +52,7 @@ export const FormRow = styled.div`
   flex-direction: column;
   gap: 0.35rem;
   width: 100%;
+  min-width: 0;
 `;
 
 export const StyledLabel = styled.label`
@@ -65,7 +66,10 @@ export const StyledLabel = styled.label`
 `;
 
 export const StyledInput = styled.input`
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 42px;
   background: var(--bg-surface, #380916);
   border: 2px solid var(--border-beige, #EAD7B3);
@@ -75,8 +79,17 @@ export const StyledInput = styled.input`
   padding: 0 0.85rem;
   color: var(--text-primary, #F4E6C8);
   font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
-  font-size: 0.9rem;
+  font-size: 1rem;
+  -webkit-appearance: none;
+  appearance: none;
+  color-scheme: dark;
   transition: border-color 0.1s ease, background 0.1s ease;
+
+  &[type="date"] {
+    min-height: 42px;
+    line-height: 1.2;
+    text-align: left;
+  }
 
   &:focus {
     border-color: var(--border-gold, #E5C07B);
@@ -92,6 +105,8 @@ export const StyledInput = styled.input`
 
 export const StyledSelect = styled.select`
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 42px;
   background: var(--bg-surface, #380916);
   border: 2px solid var(--border-beige, #EAD7B3);
@@ -101,7 +116,7 @@ export const StyledSelect = styled.select`
   padding: 0 0.85rem;
   color: var(--text-primary, #F4E6C8);
   font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
-  font-size: 0.9rem;
+  font-size: 1rem;
   cursor: pointer;
   transition: border-color 0.1s ease, background 0.1s ease;
 

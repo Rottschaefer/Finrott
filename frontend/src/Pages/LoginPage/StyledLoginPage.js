@@ -6,6 +6,7 @@ export const StyledLoginPage = styled.main`
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 1.5rem;
   opacity: ${(props) => (props.fade ? "1" : "0")};
   transition: opacity 0.4s ease;
@@ -53,13 +54,17 @@ export const StyledForm = styled.form`
 
 export const StyledInput = styled.input`
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 48px;
   background: #22050C;
   border: 2px solid var(--border-subtle);
   border-radius: 0px;
   padding: 0 1rem;
   font-family: var(--font-pixel-mono);
-  font-size: 0.9rem;
+  font-size: 1rem;
+  -webkit-appearance: none;
+  appearance: none;
   color: var(--text-primary);
   transition: border-color 0.15s, box-shadow 0.15s;
 

@@ -38,6 +38,7 @@ export const StyledRootPopUp = styled.div`
       inset -3px -3px 0px 0px rgba(34, 5, 12, 0.5);
     padding: 2rem;
     max-height: 90vh;
+    max-height: 90dvh;
     overflow-y: auto;
   }
 
@@ -54,8 +55,11 @@ export const StyledRootPopUp = styled.div`
     border-radius: 0px;
     box-shadow: 0 -6px 0px 0px var(--pixel-ink, #22050C),
       inset 0 3px 0px 0px rgba(255, 246, 214, 0.18);
-    padding: 1.75rem 1.25rem 2.5rem;
+    padding: 1.75rem 1.25rem calc(2.5rem + env(safe-area-inset-bottom, 0px));
     max-height: 85vh;
+    max-height: 85dvh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
 `;

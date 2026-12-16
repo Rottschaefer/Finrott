@@ -175,6 +175,7 @@ export const TransactionInfoPopUp = ({
               id="edit-amount"
               name="amount"
               type="text"
+              inputMode="decimal"
               value={state.amount}
               onChange={handleChange}
             />

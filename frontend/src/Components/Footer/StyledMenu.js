@@ -18,7 +18,7 @@ export const NavContainer = styled.nav`
   transition: transform 0.1s ease;
 
   @media (max-width: 480px) {
-    bottom: 0.75rem;
+    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
     width: calc(100% - 1.5rem);
     justify-content: space-around;
   }

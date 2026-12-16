@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   StyledAddButton,
   StyledCloseButton,
@@ -61,6 +61,15 @@ const CheckboxSubtitle = styled.span`
   color: var(--text-secondary);
 `;
 
+const getInitialState = (defaultCat) => ({
+  description: "",
+  amount: "",
+  category: defaultCat,
+  category_id: "",
+  date: new Date().toISOString().split("T")[0],
+  is_a_fixed_transaction: false,
+});
+
 export const AddTransactionPopUp = ({
   category,
   setShowAddTransactionPopUp,
@@ -76,14 +85,17 @@ export const AddTransactionPopUp = ({
       ? category.descriptionTranslated
       : (categories.results[0] && categories.results[0].descriptionTranslated) || "";
 
-  const [state, setState] = useState({
-    description: "",
-    amount: "",
-    category: defaultCategory,
-    category_id: "",
-    date: new Date().toISOString().split("T")[0],
-    is_a_fixed_transaction: false,
-  });
+  const [state, setState] = useState(() => getInitialState(defaultCategory));
+
+  useEffect(() => {
+    if (showAddTransactionPopUp) {
+      setErrorMessage("");
+      setState((prev) => ({
+        ...prev,
+        category: defaultCategory,
+      }));
+    }
+  }, [defaultCategory, showAddTransactionPopUp]);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -136,6 +148,7 @@ export const AddTransactionPopUp = ({
       }
 
       setIsLoading(false);
+      setState(getInitialState(defaultCategory));
       setUpdatePage((prev) => !prev);
       setShowAddTransactionPopUp(false);
     } catch (error) {
@@ -171,6 +184,7 @@ export const AddTransactionPopUp = ({
               id="amount"
               name="amount"
               type="text"
+              inputMode="decimal"
               placeholder="0,00"
               value={state.amount}
               onChange={handleChange}

@@ -110,6 +110,7 @@ export const AddAccountPopUp = ({
             <StyledInput
               id="balance"
               type="text"
+              inputMode="decimal"
               placeholder="0,00"
               value={balance}
               onChange={(e) => setBalance(e.target.value)}
