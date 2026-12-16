@@ -10,6 +10,24 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/setupTests.js',
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html'],
+      include: ['src/**/*.js'],
+      exclude: [
+        'src/**/Styled*.js',
+        'src/globalStyles.js',
+        'src/index.js',
+        'src/reportWebVitals.js',
+        'src/setupTests.js',
+        'src/tests/**',
+        'src/test-utils/**',
+      ],
+      thresholds: {
+        lines: 80,
+        statements: 80,
+      },
+    },
   },
   esbuild: {
     loader: 'jsx',

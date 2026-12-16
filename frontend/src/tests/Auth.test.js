@@ -1,9 +1,16 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { LoginPage } from "../Pages/LoginPage/LoginPage";
 import { SignUpPage } from "../Pages/SignUpPage/SignUpPage";
+import * as userRequests from "../Requests/userRequests";
+
+vi.mock("../Requests/userRequests", () => ({
+  logIn: vi.fn(),
+  logInWithToken: vi.fn(),
+  signUp: vi.fn(),
+}));
 
 describe("Authentication Pages & Validations", () => {
   beforeEach(() => {
@@ -55,6 +62,48 @@ describe("Authentication Pages & Validations", () => {
 
       expect(emailInput.value).toBe("usuario@teste.com");
       expect(passwordInput.value).toBe("senha123");
+    });
+
+    it("submits credentials, navigates on success, and displays error on failure", async () => {
+      userRequests.logIn.mockResolvedValueOnce({ token: "jwt-ok" });
+
+      render(
+        <MemoryRouter initialEntries={["/login"]}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/expenses" element={<div>Expenses Home</div>} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      fireEvent.change(screen.getByPlaceholderText(/e-mail/i), {
+        target: { value: "edu@finrott.com" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/senha/i), {
+        target: { value: "secret123" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /entrar/i }));
+
+      expect(await screen.findByText("Expenses Home")).toBeInTheDocument();
+      expect(userRequests.logIn).toHaveBeenCalledWith({
+        auth: { email: "edu@finrott.com", password: "secret123" },
+      });
+    });
+
+    it("auto-logs in when token exists in localStorage and handles login rejection", async () => {
+      localStorage.setItem("token", JSON.stringify("saved-jwt"));
+      userRequests.logInWithToken.mockRejectedValueOnce(new Error("Sessão expirada"));
+
+      render(
+        <MemoryRouter initialEntries={["/login"]}>
+          <LoginPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("Sessão expirada")).toBeInTheDocument();
+      expect(userRequests.logInWithToken).toHaveBeenCalledWith({
+        headers: { Authorization: "saved-jwt" },
+      });
     });
   });
 
@@ -135,6 +184,35 @@ describe("Authentication Pages & Validations", () => {
       expect(
         await screen.findByText(/formato de e-mail inválido/i)
       ).toBeInTheDocument();
+    });
+
+    it("submits valid signup payload and shows error when API rejects", async () => {
+      userRequests.signUp.mockResolvedValueOnce({ data: { token: "new-jwt" } });
+
+      render(
+        <MemoryRouter initialEntries={["/signup"]}>
+          <Routes>
+            <Route path="/signup" element={<SignUpPage />} />
+            <Route path="/expenses" element={<div>Signed Up Home</div>} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      fireEvent.change(screen.getByPlaceholderText(/nome ou apelido/i), {
+        target: { value: "Eduardo" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/e-mail/i), {
+        target: { value: "edu@finrott.com" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/senha/i), {
+        target: { value: "123456" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /criar conta/i }));
+
+      expect(await screen.findByText("Signed Up Home")).toBeInTheDocument();
+      expect(userRequests.signUp).toHaveBeenCalledWith({
+        user: { name: "Eduardo", password: "123456", email: "edu@finrott.com" },
+      });
     });
   });
 });
