@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     JWT_EXPIRATION_DAYS: int = 30
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,https://finrott.vercel.app"
     AUTO_CREATE_TABLES: bool = True
+    ENABLE_DOCS: bool = True
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1)
+    RATE_LIMIT_LOGIN_MAX_REQUESTS: int = Field(default=10, ge=1)
+    RATE_LIMIT_SIGNUP_MAX_REQUESTS: int = Field(default=5, ge=1)
+    RATE_LIMIT_GENERAL_MAX_REQUESTS: int = Field(default=120, ge=1)
 
     @property
     def sqlalchemy_database_url(self) -> str:
