@@ -178,6 +178,113 @@ describe("CRUD Modals and PopUps", () => {
 
       expect(screen.getByLabelText(/categoria/i).value).toBe("Transporte");
     });
+
+    it("resets fields, fixed switch, and error message when closed without submitting and reopened", async () => {
+      const { rerender } = render(
+        <AddTransactionPopUp
+          category={{ descriptionTranslated: "Moradia" }}
+          token="fake-jwt"
+          showAddTransactionPopUp={true}
+          setShowAddTransactionPopUp={vi.fn()}
+          setUpdatePage={vi.fn()}
+        />
+      );
+
+      // Trigger validation error and fill partial inputs
+      fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
+      expect(await screen.findByText(/preencha todos os campos obrigatórios/i)).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Rascunho" } });
+      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "99,90" } });
+      fireEvent.click(screen.getByRole("switch"));
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+
+      // Close without submitting
+      rerender(
+        <AddTransactionPopUp
+          category={{ descriptionTranslated: "Moradia" }}
+          token="fake-jwt"
+          showAddTransactionPopUp={false}
+          setShowAddTransactionPopUp={vi.fn()}
+          setUpdatePage={vi.fn()}
+        />
+      );
+
+      // Reopen with a different category
+      rerender(
+        <AddTransactionPopUp
+          category={{ descriptionTranslated: "Transporte" }}
+          token="fake-jwt"
+          showAddTransactionPopUp={true}
+          setShowAddTransactionPopUp={vi.fn()}
+          setUpdatePage={vi.fn()}
+        />
+      );
+
+      expect(screen.getByLabelText(/descrição/i).value).toBe("");
+      expect(screen.getByLabelText(/valor/i).value).toBe("");
+      expect(screen.getByLabelText(/categoria/i).value).toBe("Transporte");
+      expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+      expect(screen.queryByText(/preencha todos os campos obrigatórios/i)).not.toBeInTheDocument();
+    });
+
+    it.each(["0", "-10", "0,00", "abc", "1.20,50", "1.2.3"])(
+      "rejects invalid or non-positive amount %j without calling API or closing modal",
+      async (badAmount) => {
+        const setShow = vi.fn();
+
+        render(
+          <AddTransactionPopUp
+            token="fake-jwt"
+            showAddTransactionPopUp={true}
+            setShowAddTransactionPopUp={setShow}
+            setUpdatePage={vi.fn()}
+          />
+        );
+
+        fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Teste" } });
+        fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: badAmount } });
+        fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
+
+        expect(await screen.findByText(/valor.*válido|maior que zero/i)).toBeInTheDocument();
+        expect(txRequests.addTransaction).not.toHaveBeenCalled();
+        expect(txRequests.addFixedTransaction).not.toHaveBeenCalled();
+        expect(setShow).not.toHaveBeenCalledWith(false);
+      }
+    );
+
+    it("parses BRL thousand separator '1.200,50' and stays open with error banner on variable API rejection", async () => {
+      txRequests.addTransaction
+        .mockResolvedValueOnce([])
+        .mockRejectedValueOnce(new Error("API down"));
+      const setShow = vi.fn();
+
+      render(
+        <AddTransactionPopUp
+          token="fake-jwt"
+          showAddTransactionPopUp={true}
+          setShowAddTransactionPopUp={setShow}
+          setUpdatePage={vi.fn()}
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Notebook" } });
+      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "1.200,50" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
+
+      await waitFor(() => {
+        expect(txRequests.addTransaction).toHaveBeenCalledTimes(1);
+      });
+      expect(txRequests.addTransaction.mock.calls[0][1].transactions[0].amount).toBe(1200.5);
+
+      setShow.mockClear();
+      fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Falha API" } });
+      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "50,00" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
+
+      expect(await screen.findByText(/erro ao salvar transação/i)).toBeInTheDocument();
+      expect(setShow).not.toHaveBeenCalledWith(false);
+    });
   });
 
   describe("TransactionInfoPopUp", () => {
@@ -280,6 +387,112 @@ describe("CRUD Modals and PopUps", () => {
         );
       });
     });
+
+    it("syncs form fields and clears errors when transaction prop changes", async () => {
+      const { rerender } = render(
+        <MemoryRouter initialEntries={["/expenses/cat-transport"]}>
+          <TransactionInfoPopUp
+            transaction={sampleTx}
+            showTransactionInfoPopUp={true}
+            setShowTransactionInfoPopUp={vi.fn()}
+            setUpdatePage={vi.fn()}
+          />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByLabelText(/descrição/i).value).toBe("Uber");
+      fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
+      expect(await screen.findByText(/preencha todos os campos obrigatórios/i)).toBeInTheDocument();
+
+      const nextTx = {
+        id: 99,
+        description: "Supermercado",
+        amount: 245.5,
+        category: "Supermercado",
+        date: "2026-12-12T00:00:00",
+      };
+
+      rerender(
+        <MemoryRouter initialEntries={["/expenses/cat-food"]}>
+          <TransactionInfoPopUp
+            transaction={nextTx}
+            showTransactionInfoPopUp={true}
+            setShowTransactionInfoPopUp={vi.fn()}
+            setUpdatePage={vi.fn()}
+          />
+        </MemoryRouter>
+      );
+
+      expect(screen.getByLabelText(/descrição/i).value).toBe("Supermercado");
+      expect(screen.getByLabelText(/valor/i).value).toBe("245.5");
+      expect(screen.getByLabelText(/categoria/i).value).toBe("Supermercado");
+      expect(screen.getByLabelText(/data/i).value).toBe("2026-12-12");
+      expect(screen.queryByText(/preencha todos os campos obrigatórios/i)).not.toBeInTheDocument();
+    });
+
+    it.each(["0", "-5", "abc", "1.20,50"])(
+      "rejects invalid or non-positive amount %j in TransactionInfoPopUp",
+      async (badAmount) => {
+        const setShow = vi.fn();
+
+        render(
+          <MemoryRouter initialEntries={["/expenses/cat-transport"]}>
+            <TransactionInfoPopUp
+              transaction={sampleTx}
+              showTransactionInfoPopUp={true}
+              setShowTransactionInfoPopUp={setShow}
+              setUpdatePage={vi.fn()}
+            />
+          </MemoryRouter>
+        );
+
+        fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: badAmount } });
+        fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
+
+        expect(await screen.findByText(/valor.*válido|maior que zero/i)).toBeInTheDocument();
+        expect(txRequests.updateTransaction).not.toHaveBeenCalled();
+        expect(setShow).not.toHaveBeenCalledWith(false);
+      }
+    );
+
+    it("parses '1.200,50' and stays open with error banner on update and delete API rejections", async () => {
+      txRequests.updateTransaction
+        .mockResolvedValueOnce({ id: 77 })
+        .mockRejectedValueOnce(new Error("update fail"));
+      txRequests.deleteTransaction.mockRejectedValueOnce(new Error("delete fail"));
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+
+      const setShow = vi.fn();
+
+      render(
+        <MemoryRouter initialEntries={["/expenses/cat-transport"]}>
+          <TransactionInfoPopUp
+            transaction={sampleTx}
+            showTransactionInfoPopUp={true}
+            setShowTransactionInfoPopUp={setShow}
+            setUpdatePage={vi.fn()}
+          />
+        </MemoryRouter>
+      );
+
+      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "1.200,50" } });
+      fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
+
+      await waitFor(() => {
+        expect(txRequests.updateTransaction).toHaveBeenCalledTimes(1);
+      });
+      expect(txRequests.updateTransaction.mock.calls[0][1].transactions[0].amount).toBe(1200.5);
+
+      setShow.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
+      expect(await screen.findByText(/erro ao atualizar transação/i)).toBeInTheDocument();
+      expect(setShow).not.toHaveBeenCalledWith(false);
+
+      fireEvent.click(screen.getByRole("button", { name: /excluir transação/i }));
+      expect(await screen.findByText(/erro ao excluir transação/i)).toBeInTheDocument();
+      expect(setShow).not.toHaveBeenCalledWith(false);
+    });
   });
 
   describe("AddAccountPopUp", () => {
@@ -323,10 +536,73 @@ describe("CRUD Modals and PopUps", () => {
       expect(setUpdatePage).toHaveBeenCalled();
       expect(setShow).toHaveBeenCalledWith(false);
 
-      // Error branch
+      // Error branch keeps modal open
       axios.post.mockRejectedValueOnce(new Error("fail"));
+      setShow.mockClear();
       fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
       expect(await screen.findByText(/erro ao salvar conta/i)).toBeInTheDocument();
+      expect(setShow).not.toHaveBeenCalledWith(false);
+    });
+
+    it("parses BRL thousand separator '1.200,50', accepts '0' and negative balance, and rejects malformed balance", async () => {
+      axios.post.mockResolvedValue({ data: { id: 2 } });
+      const setShow = vi.fn();
+
+      render(
+        <AddAccountPopUp
+          token="fake-jwt"
+          setUpdatePage={vi.fn()}
+          setShowAddAccountPopUp={setShow}
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText(/nome do banco/i), { target: { value: "BTG" } });
+
+      // Invalid balance
+      fireEvent.change(screen.getByLabelText(/saldo atual/i), { target: { value: "abc" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
+      expect(await screen.findByText(/saldo.*válido|valor.*válido/i)).toBeInTheDocument();
+      expect(axios.post).not.toHaveBeenCalled();
+      expect(setShow).not.toHaveBeenCalledWith(false);
+
+      // BRL thousand separator
+      fireEvent.change(screen.getByLabelText(/saldo atual/i), { target: { value: "1.200,50" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
+      await waitFor(() => {
+        expect(axios.post).toHaveBeenCalledWith(
+          expect.stringContaining("/accounts"),
+          expect.objectContaining({
+            account: expect.objectContaining({ bank_name: "BTG", balance: 1200.5 }),
+          }),
+          { headers: { Authorization: "fake-jwt" } }
+        );
+      });
+
+      // Zero balance
+      fireEvent.change(screen.getByLabelText(/saldo atual/i), { target: { value: "0" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
+      await waitFor(() => {
+        expect(axios.post).toHaveBeenCalledWith(
+          expect.stringContaining("/accounts"),
+          expect.objectContaining({
+            account: expect.objectContaining({ bank_name: "BTG", balance: 0 }),
+          }),
+          { headers: { Authorization: "fake-jwt" } }
+        );
+      });
+
+      // Negative balance
+      fireEvent.change(screen.getByLabelText(/saldo atual/i), { target: { value: "-50,25" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
+      await waitFor(() => {
+        expect(axios.post).toHaveBeenCalledWith(
+          expect.stringContaining("/accounts"),
+          expect.objectContaining({
+            account: expect.objectContaining({ bank_name: "BTG", balance: -50.25 }),
+          }),
+          { headers: { Authorization: "fake-jwt" } }
+        );
+      });
     });
   });
 });

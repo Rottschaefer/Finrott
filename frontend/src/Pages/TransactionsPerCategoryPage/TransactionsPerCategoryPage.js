@@ -14,6 +14,7 @@ import { AddTransactionPopUp } from "../../Components/PopUps/AddTransactionPopUp
 import { TransactionInfoPopUp } from "../../Components/PopUps/TransactionInfoPopUp/TransactionInfoPopUp";
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
 import categories from "../../Assets/categories.json";
+import { getStoredToken } from "../../utils/tokenStorage";
 import {
   StyledTransactionsPerCategoryPage,
   CategoryHeaderCard,
@@ -53,7 +54,7 @@ export const TransactionsPerCategoryPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [token] = useState(JSON.parse(localStorage.getItem("token")));
+  const [token] = useState(() => getStoredToken());
   const [transactions, setTransactions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fadeIn, setFadeIn] = useState(false);
@@ -118,6 +119,14 @@ export const TransactionsPerCategoryPage = () => {
   }, [token, month, year, categoryId, isFixedCategory]);
 
   useEffect(() => {
+    if (!token) {
+      goToPage(navigate, "/login");
+    }
+  }, [token, navigate]);
+
+  useEffect(() => {
+    if (!token) return;
+
     const cached = localStorage.getItem(`${month}--${year}--${categoryId}`);
     if (cached) {
       try {
@@ -133,7 +142,7 @@ export const TransactionsPerCategoryPage = () => {
     }
 
     fetchData();
-  }, [fetchData, month, year, categoryId, updatePage]);
+  }, [token, fetchData, month, year, categoryId, updatePage]);
 
   const handleBackOnClick = () => {
     goToPage(navigate, "/expenses");
