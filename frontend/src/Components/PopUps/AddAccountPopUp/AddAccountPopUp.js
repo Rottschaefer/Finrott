@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { BASE_URL } from "../../../constants";
 import {
@@ -13,6 +13,7 @@ import {
 } from "./StyledAddAccountPopUp.js";
 import { RootPopUp } from "../RootPopUp/RootPopUp.js";
 import { Loading } from "../../Loading/Loading.js";
+import { parseBrlAmount } from "../../../utils/currency.js";
 import styled from "styled-components";
 
 const ErrorText = styled.p`
@@ -41,16 +42,40 @@ export const AddAccountPopUp = ({
   setShowAddAccountPopUp,
   token,
   setUpdatePage,
+  showAddAccountPopUp = true,
 }) => {
   const [bankName, setBankName] = useState("");
   const [balance, setBalance] = useState("");
   const [primaryColor, setPrimaryColor] = useState("820AD1");
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const wasOpenRef = useRef(showAddAccountPopUp);
+
+  useEffect(() => {
+    if (showAddAccountPopUp && !wasOpenRef.current) {
+      setBankName("");
+      setBalance("");
+      setPrimaryColor("820AD1");
+      setErrorMessage("");
+    }
+    wasOpenRef.current = showAddAccountPopUp;
+  }, [showAddAccountPopUp]);
 
   const handleCreateAccount = async () => {
-    if (!bankName) {
+    const trimmedBankName = String(bankName ?? "").trim();
+    if (!trimmedBankName) {
       setErrorMessage("Informe o nome do banco ou da conta.");
+      return;
+    }
+
+    const trimmedBalance = String(balance ?? "").trim();
+    const numBalance =
+      trimmedBalance === ""
+        ? 0
+        : parseBrlAmount(trimmedBalance, { allowZero: true, allowNegative: true });
+
+    if (numBalance === null) {
+      setErrorMessage("Informe um saldo numérico válido.");
       return;
     }
 
@@ -64,11 +89,9 @@ export const AddAccountPopUp = ({
         },
       };
 
-      const numBalance = balance ? Number(balance.replace(",", ".")) : 0;
-
       const body = {
         account: {
-          bank_name: bankName,
+          bank_name: trimmedBankName,
           balance: numBalance,
           primary_color: primaryColor,
         },
@@ -88,7 +111,7 @@ export const AddAccountPopUp = ({
   return (
     <RootPopUp
       setShowPopUp={setShowAddAccountPopUp}
-      showPopUp={true}
+      showPopUp={showAddAccountPopUp}
     >
       <div style={{ position: "relative", width: "100%" }}>
         <StyledCloseButton onClick={() => setShowAddAccountPopUp(false)} />

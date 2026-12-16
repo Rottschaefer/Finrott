@@ -17,6 +17,7 @@ import { TransactionInfoPopUp } from "../../Components/PopUps/TransactionInfoPop
 import { Loading } from "../../Components/Loading/Loading";
 import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
+import { getStoredToken } from "../../utils/tokenStorage";
 import {
   StyledExpensesPage,
   TopNavBar,
@@ -71,7 +72,7 @@ const MONTHS = [
 export const ExpensesPage = () => {
   const navigate = useNavigate();
 
-  const [token] = useState(JSON.parse(localStorage.getItem("token")));
+  const [token] = useState(() => getStoredToken());
   const [monthPage, setMonthPage] = useState(new Date().getMonth() + 1);
   const [yearPage, setYearPage] = useState(new Date().getFullYear());
 
@@ -188,6 +189,8 @@ export const ExpensesPage = () => {
 
   // Load from cache or fetch
   useEffect(() => {
+    if (!token) return;
+
     const cached = localStorage.getItem(`${monthPage}-${yearPage}`);
     if (cached) {
       try {
@@ -206,7 +209,7 @@ export const ExpensesPage = () => {
     }
 
     fetchData(monthPage, yearPage);
-  }, [fetchData, monthPage, yearPage, updatePage]);
+  }, [token, fetchData, monthPage, yearPage, updatePage]);
 
   // If a category was selected, update its split transactions on month change or update
   useEffect(() => {

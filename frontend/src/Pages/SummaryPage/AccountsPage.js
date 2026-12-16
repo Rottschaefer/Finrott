@@ -15,6 +15,7 @@ import {
 import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
 import { AddAccountPopUp } from "../../Components/PopUps/AddAccountPopUp/AddAccountPopUp";
 import { Loading } from "../../Components/Loading/Loading";
+import { getStoredToken } from "../../utils/tokenStorage";
 import { FaBuildingColumns } from "react-icons/fa6";
 
 export const AccountsPage = () => {
@@ -23,7 +24,7 @@ export const AccountsPage = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [showAddAccountPopUp, setShowAddAccountPopUp] = useState(false);
   const [updatePage, setUpdatePage] = useState(false);
-  const token = JSON.parse(localStorage.getItem("token"));
+  const token = getStoredToken();
 
   useEffect(() => {
     if (!token) {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   StyledAddButton,
   StyledCloseButton,
@@ -16,6 +16,7 @@ import {
 import { SpecialCheckBox } from "../../SpecialCheckBox/SpecialCheckBox.js";
 import { Loading } from "../../Loading/Loading.js";
 import { RootPopUp } from "../RootPopUp/RootPopUp.js";
+import { parseBrlAmount } from "../../../utils/currency.js";
 import styled from "styled-components";
 
 const ErrorText = styled.p`
@@ -86,15 +87,21 @@ export const AddTransactionPopUp = ({
       : (categories.results[0] && categories.results[0].descriptionTranslated) || "";
 
   const [state, setState] = useState(() => getInitialState(defaultCategory));
+  const wasOpenRef = useRef(showAddTransactionPopUp);
 
   useEffect(() => {
     if (showAddTransactionPopUp) {
       setErrorMessage("");
-      setState((prev) => ({
-        ...prev,
-        category: defaultCategory,
-      }));
+      if (!wasOpenRef.current) {
+        setState(getInitialState(defaultCategory));
+      } else {
+        setState((prev) => ({
+          ...prev,
+          category: defaultCategory,
+        }));
+      }
     }
+    wasOpenRef.current = showAddTransactionPopUp;
   }, [defaultCategory, showAddTransactionPopUp]);
 
   function handleChange(event) {
@@ -107,13 +114,21 @@ export const AddTransactionPopUp = ({
 
   const handleAddExpense = async () => {
     try {
-      if (
-        !state.description ||
-        !state.category ||
-        !state.amount ||
-        !state.date
-      ) {
+      const trimmedDescription = String(state.description ?? "").trim();
+      const isAmountEmpty =
+        state.amount === "" ||
+        state.amount === null ||
+        state.amount === undefined ||
+        String(state.amount).trim() === "";
+
+      if (!trimmedDescription || !state.category || isAmountEmpty || !state.date) {
         setErrorMessage("Preencha todos os campos obrigatórios");
+        return;
+      }
+
+      const parsedAmount = parseBrlAmount(state.amount);
+      if (parsedAmount === null) {
+        setErrorMessage("Informe um valor numérico válido maior que zero.");
         return;
       }
 
@@ -131,8 +146,8 @@ export const AddTransactionPopUp = ({
       };
 
       let body = {
-        description: state.description,
-        amount: Number(state.amount.toString().replace(",", ".")),
+        description: trimmedDescription,
+        amount: parsedAmount,
         category: state.category,
         date: state.date,
         category_id: categoryObject ? categoryObject.id : "outros",

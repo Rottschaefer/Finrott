@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   StyledAddButton,
   StyledCloseButton,
@@ -19,6 +19,8 @@ import {
 import { Loading } from "../../Loading/Loading.js";
 import { useLocation } from "react-router-dom";
 import { RootPopUp } from "../RootPopUp/RootPopUp.js";
+import { parseBrlAmount } from "../../../utils/currency.js";
+import { getStoredToken } from "../../../utils/tokenStorage.js";
 import styled from "styled-components";
 
 const ErrorText = styled.p`
@@ -34,6 +36,16 @@ const ErrorText = styled.p`
   box-shadow: 3px 3px 0px var(--pixel-ink);
 `;
 
+const getTransactionFormState = (transaction) => ({
+  description: transaction?.description ?? "",
+  amount: transaction?.amount ?? "",
+  category: transaction?.category ?? "",
+  category_id: transaction?.category_id ?? "",
+  date: transaction?.date
+    ? String(transaction.date).split("T")[0]
+    : new Date().toISOString().split("T")[0],
+});
+
 export const TransactionInfoPopUp = ({
   showTransactionInfoPopUp,
   setShowTransactionInfoPopUp,
@@ -41,22 +53,16 @@ export const TransactionInfoPopUp = ({
   setUpdatePage,
 }) => {
   const [errorMessage, setErrorMessage] = useState("");
-  const [token] = useState(JSON.parse(localStorage.getItem("token")));
+  const token = getStoredToken();
   const [isUpdateLoading, setIsUpdateLoading] = useState(false);
   const [isDeleteLoading, setIsDeleteLoading] = useState(false);
 
-  let initialDate = new Date().toISOString().split("T")[0];
-  if (transaction && transaction.date) {
-    initialDate = transaction.date.split("T")[0];
-  }
+  const [state, setState] = useState(() => getTransactionFormState(transaction));
 
-  const [state, setState] = useState({
-    description: transaction ? transaction.description : "",
-    amount: transaction ? transaction.amount : "",
-    category: transaction ? transaction.category : "",
-    category_id: "",
-    date: initialDate,
-  });
+  useEffect(() => {
+    setErrorMessage("");
+    setState(getTransactionFormState(transaction));
+  }, [transaction, showTransactionInfoPopUp]);
 
   const location = useLocation();
   const categoryParam = location.pathname.split("/")[2];
@@ -71,13 +77,21 @@ export const TransactionInfoPopUp = ({
 
   const handleUpdateTransaction = async () => {
     try {
-      if (
-        !state.description ||
-        !state.category ||
-        !state.amount ||
-        !state.date
-      ) {
+      const trimmedDescription = String(state.description ?? "").trim();
+      const isAmountEmpty =
+        state.amount === "" ||
+        state.amount === null ||
+        state.amount === undefined ||
+        String(state.amount).trim() === "";
+
+      if (!trimmedDescription || !state.category || isAmountEmpty || !state.date) {
         setErrorMessage("Preencha todos os campos obrigatórios");
+        return;
+      }
+
+      const parsedAmount = parseBrlAmount(state.amount);
+      if (parsedAmount === null) {
+        setErrorMessage("Informe um valor numérico válido maior que zero.");
         return;
       }
 
@@ -95,8 +109,8 @@ export const TransactionInfoPopUp = ({
       };
 
       let body = {
-        description: state.description,
-        amount: Number(state.amount.toString().replace(",", ".")),
+        description: trimmedDescription,
+        amount: parsedAmount,
         category: state.category,
         date: state.date,
         category_id: categoryObject ? categoryObject.id : "outros",

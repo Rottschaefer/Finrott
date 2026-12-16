@@ -1,5 +1,6 @@
 import axios from "axios";
 import { BASE_URL } from "../constants.js";
+import { setStoredToken } from "../utils/tokenStorage.js";
 const path = `${BASE_URL}/users`;
 
 export const signUp = async (body) => {
@@ -8,13 +9,14 @@ export const signUp = async (body) => {
     .post(`${path}`, body)
     .then((response) => {
       if (response.data.token) {
-        localStorage.setItem("token", JSON.stringify(response.data.token));
+        setStoredToken(response.data.token);
         output = response;
       }
     })
     .catch((error) => {
-      console.log(error.response.data);
-      throw new Error(error.response.data);
+      const detail = error?.response?.data ?? error?.message ?? error;
+      console.log(detail);
+      throw new Error(detail);
     });
 
   return output;
@@ -27,7 +29,7 @@ export const logIn = async (body) => {
     .then((response) => {
       console.log(response);
       if (response.data.token) {
-        localStorage.setItem("token", JSON.stringify(response.data.token));
+        setStoredToken(response.data.token);
       }
 
       output = response.data;
@@ -45,7 +47,7 @@ export const logInWithToken = async (config) => {
     .post(`${BASE_URL}/auth/login`, {}, config)
     .then((response) => {
       if (response.data.token) {
-        localStorage.setItem("token", JSON.stringify(response.data.token));
+        setStoredToken(response.data.token);
       }
 
       output = response.data;

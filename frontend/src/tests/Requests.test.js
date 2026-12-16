@@ -86,19 +86,19 @@ describe("Requests, Coordinator and Category Helpers", () => {
       expect(await addTransaction(config, { transactions: [] })).toEqual([{ id: 2 }]);
 
       axios.post.mockRejectedValueOnce({ response: { status: 422 } });
-      expect(await addTransaction(config, {})).toBeUndefined();
+      await expect(addTransaction(config, {})).rejects.toBeDefined();
 
       axios.put.mockResolvedValueOnce({ data: { id: 2, amount: 50 } });
       expect(await updateTransaction(config, { amount: 50 }, 2)).toEqual({ id: 2, amount: 50 });
 
       axios.put.mockRejectedValueOnce({ response: { status: 404 } });
-      expect(await updateTransaction(config, {}, 2)).toBeUndefined();
+      await expect(updateTransaction(config, {}, 2)).rejects.toBeDefined();
 
       axios.delete.mockResolvedValueOnce({ data: { ok: true } });
       expect(await deleteTransaction(config, 2)).toEqual({ ok: true });
 
       axios.delete.mockRejectedValueOnce({ response: { status: 404 } });
-      expect(await deleteTransaction(config, 2)).toBeUndefined();
+      await expect(deleteTransaction(config, 2)).rejects.toBeDefined();
     });
 
     it("handles fixed transaction endpoints (success and error)", async () => {
@@ -118,19 +118,19 @@ describe("Requests, Coordinator and Category Helpers", () => {
       expect(await updateFixedTransaction(config, { amount: 1500 }, 10)).toEqual({ id: 10, amount: 1500 });
 
       axios.put.mockRejectedValueOnce({ response: { status: 404 } });
-      expect(await updateFixedTransaction(config, {}, 10)).toBeUndefined();
+      await expect(updateFixedTransaction(config, {}, 10)).rejects.toBeDefined();
 
       axios.post.mockResolvedValueOnce({ data: { id: 11 } });
       expect(await addFixedTransaction(config, { description: "Internet" })).toEqual({ id: 11 });
 
       axios.post.mockRejectedValueOnce({ response: { status: 422 } });
-      expect(await addFixedTransaction(config, {})).toBeUndefined();
+      await expect(addFixedTransaction(config, {})).rejects.toBeDefined();
 
       axios.delete.mockResolvedValueOnce({ data: "" });
       expect(await deleteFixedTransaction(config, 11)).toBe("");
 
       axios.delete.mockRejectedValueOnce({ response: { status: 404 } });
-      expect(await deleteFixedTransaction(config, 11)).toBeUndefined();
+      await expect(deleteFixedTransaction(config, 11)).rejects.toBeDefined();
     });
   });
 

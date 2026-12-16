@@ -48,48 +48,43 @@ export const getTransactionsPerCategory = async (
 export const addTransaction = async (config, body) => {
   console.log("creating");
   console.log(body);
-  let output;
-  await axios
-    .post(`${BASE_URL}/transactions/`, body, config)
-    .then((response) => {
-      output = response.data.transactionsPerCategory;
-    })
-    .catch((error) => {
-      console.log(error.response);
-    });
-
-  return output;
+  try {
+    const response = await axios.post(`${BASE_URL}/transactions/`, body, config);
+    return response.data?.transactionsPerCategory ?? response.data;
+  } catch (error) {
+    console.log(error?.response);
+    throw error;
+  }
 };
 
 export const updateTransaction = async (config, body, id) => {
   console.log("updating");
   console.log(body);
-  let output;
-  await axios
-    .put(`${BASE_URL}/transactions/${id}`, body, config)
-    .then((response) => {
-      output = response.data;
-    })
-    .catch((error) => {
-      console.log(error.response);
-    });
-
-  return output;
+  try {
+    const response = await axios.put(
+      `${BASE_URL}/transactions/${id}`,
+      body,
+      config
+    );
+    return response.data;
+  } catch (error) {
+    console.log(error?.response);
+    throw error;
+  }
 };
 
 export const deleteTransaction = async (config, id) => {
   console.log("deleting");
-  let output;
-  await axios
-    .delete(`${BASE_URL}/transactions/${id}`, config)
-    .then((response) => {
-      output = response.data;
-    })
-    .catch((error) => {
-      console.log(error.response);
-    });
-
-  return output;
+  try {
+    const response = await axios.delete(
+      `${BASE_URL}/transactions/${id}`,
+      config
+    );
+    return response.data;
+  } catch (error) {
+    console.log(error?.response);
+    throw error;
+  }
 };
 
 export const getFixedTransactionsAmount = async (
@@ -133,45 +128,44 @@ export const getFixedTransactions = async (config) => {
 
 export const updateFixedTransaction = async (config, body, id) => {
   console.log("updating");
-  let output;
-  await axios
-    .put(`${BASE_URL}/fixed_transactions/${id}`, body, config)
-    .then((response) => {
-      output = response.data;
-    })
-    .catch((error) => {
-      console.log(error.response);
-    });
-
-  return output;
+  try {
+    const response = await axios.put(
+      `${BASE_URL}/fixed_transactions/${id}`,
+      body,
+      config
+    );
+    return response.data;
+  } catch (error) {
+    console.log(error?.response);
+    throw error;
+  }
 };
 
 export const addFixedTransaction = async (config, body) => {
   console.log("creating");
-  let output;
-  await axios
-    .post(`${BASE_URL}/fixed_transactions/`, body, config)
-    .then((response) => {
-      output = response.data;
-    })
-    .catch((error) => {
-      console.log(error.response);
-    });
-
-  return output;
+  try {
+    const response = await axios.post(
+      `${BASE_URL}/fixed_transactions/`,
+      body,
+      config
+    );
+    return response.data;
+  } catch (error) {
+    console.log(error?.response);
+    throw error;
+  }
 };
 
 export const deleteFixedTransaction = async (config, id) => {
   console.log("deleting");
-  let output;
-  await axios
-    .delete(`${BASE_URL}/fixed_transactions/${id}`, config)
-    .then((response) => {
-      output = response.data;
-    })
-    .catch((error) => {
-      console.log(error.response);
-    });
-
-  return output;
+  try {
+    const response = await axios.delete(
+      `${BASE_URL}/fixed_transactions/${id}`,
+      config
+    );
+    return response.data;
+  } catch (error) {
+    console.log(error?.response);
+    throw error;
+  }
 };

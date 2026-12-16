@@ -19,6 +19,7 @@ import {
   goToSignUpPage,
   goToSummaryPage,
 } from "../../Routes/Coordinator.js";
+import { getStoredToken } from "../../utils/tokenStorage.js";
 
 export const LoginPage = () => {
   const navigate = useNavigate();
@@ -46,7 +47,7 @@ export const LoginPage = () => {
   const [errorMessage, setErrorMessage] = useState(""); //Mensagem de erro que irá aparecer
   const [isLoading, setIsLoading] = useState(false); //Estado que define a animação de carregando no botão
 
-  const [token, setToken] = useState(JSON.parse(localStorage.getItem("token")));
+  const [token, setToken] = useState(() => getStoredToken());
   const [loadingTimes, setLoadingTimes] = useState(0); //Estado para fazer com que a mensagem de erro não seja mostrada caso não tenha token no local storage
 
   useEffect(() => {
