@@ -35,8 +35,8 @@ jobs:
           uv python install
           uv sync --frozen
 
-      - name: Run pytest suite
-        run: uv run pytest -v
+      - name: Run pytest suite with coverage (>= 85%)
+        run: uv run pytest -v --cov=app --cov-report=term-missing --cov-fail-under=85
 
   frontend-ci:
     name: Frontend (Node 24 / React)
@@ -61,8 +61,8 @@ jobs:
       - name: Audit high and critical vulnerabilities
         run: npm audit --audit-level=high
 
-      - name: Run Vitest suite
-        run: npm test
+      - name: Run Vitest suite with coverage (>= 80%)
+        run: npm run test:coverage
 
       - name: Build production bundle
         run: npm run build
