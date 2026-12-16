@@ -40,6 +40,41 @@ describe("CRUD Modals and PopUps", () => {
       fireEvent.click(container.lastChild);
       expect(setShowPopUp).toHaveBeenCalledWith(false);
     });
+
+    it("locks body scroll when open, restores it on close/unmount, and closes on Escape", () => {
+      document.body.style.overflow = "auto";
+      const setShowPopUp = vi.fn();
+
+      const { rerender, unmount } = render(
+        <RootPopUp showPopUp={true} setShowPopUp={setShowPopUp}>
+          <div>Modal Aberto</div>
+        </RootPopUp>
+      );
+
+      expect(document.body.style.overflow).toBe("hidden");
+
+      fireEvent.keyDown(window, { key: "Enter" });
+      expect(setShowPopUp).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(setShowPopUp).toHaveBeenCalledWith(false);
+
+      rerender(
+        <RootPopUp showPopUp={false} setShowPopUp={setShowPopUp}>
+          <div>Modal Aberto</div>
+        </RootPopUp>
+      );
+      expect(document.body.style.overflow).toBe("auto");
+
+      rerender(
+        <RootPopUp showPopUp={true} setShowPopUp={setShowPopUp}>
+          <div>Modal Aberto</div>
+        </RootPopUp>
+      );
+      expect(document.body.style.overflow).toBe("hidden");
+      unmount();
+      expect(document.body.style.overflow).toBe("auto");
+    });
   });
 
   describe("AddTransactionPopUp", () => {
@@ -61,8 +96,11 @@ describe("CRUD Modals and PopUps", () => {
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
       expect(await screen.findByText(/preencha todos os campos obrigatórios/i)).toBeInTheDocument();
 
+      const amountInput = screen.getByLabelText(/valor/i);
+      expect(amountInput).toHaveAttribute("inputMode", "decimal");
+
       fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Almoço" } });
-      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "42,50" } });
+      fireEvent.change(amountInput, { target: { value: "42,50" } });
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
 
       await waitFor(() => {
@@ -75,7 +113,7 @@ describe("CRUD Modals and PopUps", () => {
       expect(setShow).toHaveBeenCalledWith(false);
     });
 
-    it("submits fixed transaction when toggle is checked and shows error on failure", async () => {
+    it("submits fixed transaction, resets form after success, and shows error on failure", async () => {
       txRequests.addFixedTransaction.mockResolvedValueOnce({ id: 1 });
       const setUpdatePage = vi.fn();
       const setShow = vi.fn();
@@ -90,8 +128,11 @@ describe("CRUD Modals and PopUps", () => {
         />
       );
 
-      fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Aluguel" } });
-      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "1500" } });
+      const descInput = screen.getByLabelText(/descrição/i);
+      const amountInput = screen.getByLabelText(/valor/i);
+
+      fireEvent.change(descInput, { target: { value: "Aluguel" } });
+      fireEvent.change(amountInput, { target: { value: "1500" } });
       fireEvent.click(screen.getByRole("switch"));
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
 
@@ -99,10 +140,43 @@ describe("CRUD Modals and PopUps", () => {
         expect(txRequests.addFixedTransaction).toHaveBeenCalledTimes(1);
       });
 
-      // Error branch
+      // Form resets cleanly after submission
+      expect(descInput.value).toBe("");
+      expect(amountInput.value).toBe("");
+
+      // Re-fill and test error branch
       txRequests.addFixedTransaction.mockRejectedValueOnce(new Error("Network error"));
+      fireEvent.change(descInput, { target: { value: "Internet" } });
+      fireEvent.change(amountInput, { target: { value: "120" } });
+      fireEvent.click(screen.getByRole("switch"));
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
       expect(await screen.findByText(/erro ao salvar transação/i)).toBeInTheDocument();
+    });
+
+    it("syncs selected category when category prop changes", () => {
+      const { rerender } = render(
+        <AddTransactionPopUp
+          category={{ descriptionTranslated: "Moradia" }}
+          token="fake-jwt"
+          showAddTransactionPopUp={true}
+          setShowAddTransactionPopUp={vi.fn()}
+          setUpdatePage={vi.fn()}
+        />
+      );
+
+      expect(screen.getByLabelText(/categoria/i).value).toBe("Moradia");
+
+      rerender(
+        <AddTransactionPopUp
+          category={{ descriptionTranslated: "Transporte" }}
+          token="fake-jwt"
+          showAddTransactionPopUp={true}
+          setShowAddTransactionPopUp={vi.fn()}
+          setUpdatePage={vi.fn()}
+        />
+      );
+
+      expect(screen.getByLabelText(/categoria/i).value).toBe("Transporte");
     });
   });
 
@@ -153,8 +227,11 @@ describe("CRUD Modals and PopUps", () => {
       expect(await screen.findByText(/preencha todos os campos obrigatórios/i)).toBeInTheDocument();
 
       // Update valid
+      const editAmountInput = screen.getByLabelText(/valor/i);
+      expect(editAmountInput).toHaveAttribute("inputMode", "decimal");
+
       fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Uber Aeroporto" } });
-      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "80,25" } });
+      fireEvent.change(editAmountInput, { target: { value: "80,25" } });
       fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
 
       await waitFor(() => {
@@ -222,8 +299,11 @@ describe("CRUD Modals and PopUps", () => {
       fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
       expect(await screen.findByText(/informe o nome do banco/i)).toBeInTheDocument();
 
+      const balanceInput = screen.getByLabelText(/saldo atual/i);
+      expect(balanceInput).toHaveAttribute("inputMode", "decimal");
+
       fireEvent.change(screen.getByLabelText(/nome do banco/i), { target: { value: "Inter" } });
-      fireEvent.change(screen.getByLabelText(/saldo atual/i), { target: { value: "1234,56" } });
+      fireEvent.change(balanceInput, { target: { value: "1234,56" } });
       fireEvent.click(screen.getByTitle("Laranja Inter/Itaú"));
       fireEvent.click(screen.getByRole("button", { name: /\+ cadastrar conta/i }));
 

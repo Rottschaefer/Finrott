@@ -69,6 +69,7 @@ const GlobalStyle = createGlobalStyle`
 
   body {
     min-height: 100vh;
+    min-height: 100dvh;
     max-width: 100%;
     /* Moldura Externa Bege Pixelada com Interior Vinho Profundo + Dither */
     background-color: var(--bg-canvas);
@@ -103,6 +104,7 @@ const GlobalStyle = createGlobalStyle`
 
   input, select, textarea {
     font-family: var(--font-pixel-mono);
+    font-size: 1rem;
     color: var(--text-primary);
     border-radius: 0 !important;
     outline: none;
