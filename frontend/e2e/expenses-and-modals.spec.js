@@ -1,0 +1,243 @@
+import { test, expect } from "@playwright/test";
+import { setupMockApi } from "./helpers/mockApi.js";
+import {
+  assertDateInputWidthParity,
+  assertInputsAntiZoom,
+  assertZeroOverflowAtViewports,
+  prepareForSnapshot,
+} from "./helpers/layoutAssertions.js";
+
+const LAYOUT_VIEWPORTS = [
+  { width: 375, height: 812 },
+  { width: 414, height: 896 },
+  { width: 1280, height: 800 },
+];
+
+async function seedAuthToken(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("token", JSON.stringify("e2e-jwt-token"));
+  });
+}
+
+test.describe("Expenses, Category Details, and Modals", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2026-12-15T12:00:00Z"));
+    await seedAuthToken(page);
+    await setupMockApi(page);
+  });
+
+  test("ExpensesPage passes zero overflow and visual snapshot", async ({
+    page,
+  }) => {
+    await page.goto("/expenses");
+
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+    await expect(page.getByText("Por Categoria")).toBeVisible();
+    await expect(page.getByText("Custos Fixos").first()).toBeVisible();
+
+    await prepareForSnapshot(page);
+    await expect(page).toHaveScreenshot("expenses-page.png", {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.02,
+    });
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+  });
+
+  test("TransactionsPerCategoryPage passes zero overflow and visual snapshot", async ({
+    page,
+  }) => {
+    await page.goto("/expenses/11000000?month=12&year=2026");
+
+    await expect(
+      page.getByRole("heading", { name: "Alimentos e bebidas" })
+    ).toBeVisible();
+    await expect(page.getByText(/Dezembro de 2026/i)).toBeVisible();
+
+    await prepareForSnapshot(page);
+    await expect(page).toHaveScreenshot("category-transactions-page.png", {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.02,
+    });
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+  });
+
+  test("Fixed costs category page renders without horizontal overflow", async ({
+    page,
+  }) => {
+    await page.goto("/expenses/custos-fixos");
+
+    await expect(
+      page.getByRole("heading", { name: "Custos Fixos" })
+    ).toBeVisible();
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+  });
+
+  test("AddTransactionPopUp passes anti-zoom, date width parity, zero overflow, and visual snapshot", async ({
+    page,
+  }) => {
+    await page.goto("/expenses");
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Nova Transação" })
+      .first()
+      .click();
+
+    await expect(
+      page.getByRole("heading", { name: "Nova Transação" })
+    ).toBeVisible();
+    await expect(page.locator("#description")).toBeVisible();
+    await expect(page.locator("#date")).toHaveValue("2026-12-15");
+
+    await assertInputsAntiZoom(page);
+    await assertDateInputWidthParity(page, "#date", "#description", 1);
+
+    await prepareForSnapshot(page);
+    await expect(page).toHaveScreenshot("add-transaction-popup.png", {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.02,
+    });
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+  });
+
+  test("TransactionInfoPopUp passes anti-zoom, date width parity, zero overflow, and visual snapshot", async ({
+    page,
+  }) => {
+    await page.goto("/expenses/11000000?month=12&year=2026");
+    await expect(
+      page.getByRole("heading", { name: "Alimentos e bebidas" })
+    ).toBeVisible();
+
+    const firstCard = page
+      .locator('[title="Clique para ver detalhes / ações"]')
+      .first();
+    await expect(firstCard).toBeVisible();
+    await firstCard.click();
+
+    const editBtn = page.locator('[title="Editar transação"]').first();
+    await expect(editBtn).toBeVisible();
+    await editBtn.click();
+
+    await expect(
+      page.getByRole("heading", { name: "Editar Transação" })
+    ).toBeVisible();
+    await expect(page.locator("#edit-desc")).toBeVisible();
+    await expect(page.locator("#edit-date")).toBeVisible();
+
+    await assertInputsAntiZoom(page);
+    await assertDateInputWidthParity(page, "#edit-date", "#edit-desc", 1);
+
+    await prepareForSnapshot(page);
+    await expect(page).toHaveScreenshot("transaction-info-popup.png", {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.02,
+    });
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+  });
+
+  test("Month navigation updates displayed month and Hoje badge returns to current month", async ({
+    page,
+  }) => {
+    await page.goto("/expenses");
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+
+    await page.locator('[title="Mês anterior"]').click();
+    await expect(page.getByText("Novembro 2026")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hoje" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Hoje" }).click();
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+  });
+
+  test("Category click adapts to viewport (mobile route navigation vs desktop split view)", async ({
+    page,
+  }) => {
+    await page.goto("/expenses");
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+
+    const foodCard = page.getByRole("heading", {
+      name: "Alimentos e bebidas",
+      level: 4,
+    });
+    await expect(foodCard).toBeVisible();
+    await foodCard.click();
+
+    const viewport = page.viewportSize();
+    if (viewport && viewport.width >= 1024) {
+      await expect(page).toHaveURL(/\/expenses$/);
+      await expect(
+        page.getByRole("heading", { name: "Alimentos e bebidas", level: 3 })
+      ).toBeVisible();
+      await expect(page.getByText(/transações no período/i)).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(/\/expenses\/11000000\?month=12&year=2026/);
+      await expect(
+        page.getByRole("heading", { name: "Alimentos e bebidas" })
+      ).toBeVisible();
+    }
+  });
+
+  test("User can add, edit, and delete a transaction", async ({ page }) => {
+    await page.goto("/expenses/11000000?month=12&year=2026");
+    await expect(
+      page.getByRole("heading", { name: "Alimentos e bebidas" })
+    ).toBeVisible();
+
+    // Add transaction
+    await page.getByRole("button", { name: "Adicionar Gasto" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Nova Transação" })
+    ).toBeVisible();
+
+    await page.locator("#description").fill("Café Especial");
+    await page.locator("#amount").fill("67,80");
+    await page.locator("#date").fill("2026-12-15");
+    await page.locator("#category").selectOption("Alimentos e bebidas");
+    await page
+      .getByRole("button", { name: "+ Adicionar Transação" })
+      .click();
+
+    const createdCard = page
+      .locator('[title="Clique para ver detalhes / ações"]')
+      .filter({ hasText: "Café Especial" });
+    await expect(createdCard).toBeVisible();
+    await expect(createdCard).toContainText("R$ 67,80");
+
+    // Flip card and open TransactionInfoPopUp to edit
+    await createdCard.click();
+    await createdCard.locator('[title="Editar transação"]').click();
+
+    await expect(
+      page.getByRole("heading", { name: "Editar Transação" })
+    ).toBeVisible();
+
+    await page.locator("#edit-desc").fill("Café Especial Editado");
+    await page.locator("#edit-amount").fill("78,90");
+    await page.getByRole("button", { name: "Salvar Alterações" }).click();
+
+    const editedCard = page
+      .locator('[title="Clique para ver detalhes / ações"]')
+      .filter({ hasText: "Café Especial Editado" });
+    await expect(editedCard).toBeVisible();
+    await expect(editedCard).toContainText("R$ 78,90");
+
+    // Card remains flipped after in-place update; reopen TransactionInfoPopUp and delete
+    await editedCard.locator('[title="Editar transação"]').click();
+
+    await expect(
+      page.getByRole("heading", { name: "Editar Transação" })
+    ).toBeVisible();
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await page
+      .getByRole("button", { name: "Excluir Transação", exact: true })
+      .click();
+
+    await expect(page.getByText("Café Especial Editado")).toHaveCount(0);
+  });
+});
