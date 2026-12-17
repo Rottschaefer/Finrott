@@ -17,6 +17,10 @@ import { getCategoryMeta } from "../../Assets/categoriesIcons";
 import categories from "../../Assets/categories.json";
 import { getStoredToken } from "../../utils/tokenStorage";
 import {
+  getCachedCategoryTransactions,
+  setCachedCategoryTransactions,
+} from "../../utils/expenseCache";
+import {
   StyledTransactionsPerCategoryPage,
   CategoryHeaderCard,
   HeaderTopRow,
@@ -107,12 +111,9 @@ export const TransactionsPerCategoryPage = () => {
       const list = response || [];
       setTransactions(list);
 
-      // Save to localStorage with fixed unique key
+      // Save to user-scoped localStorage cache
       const dataToSave = { transactionsPerCategory: list };
-      localStorage.setItem(
-        `${month}--${year}--${categoryId}`,
-        JSON.stringify(dataToSave)
-      );
+      setCachedCategoryTransactions(token, month, year, categoryId, dataToSave);
 
       setIsLoading(false);
       setFadeIn(true);
@@ -131,16 +132,11 @@ export const TransactionsPerCategoryPage = () => {
   useEffect(() => {
     if (!token) return;
 
-    const cached = localStorage.getItem(`${month}--${year}--${categoryId}`);
-    if (cached) {
-      try {
-        const data = JSON.parse(cached);
-        setTransactions(data.transactionsPerCategory || []);
-        setIsLoading(false);
-        setFadeIn(true);
-      } catch {
-        setIsLoading(true);
-      }
+    const data = getCachedCategoryTransactions(token, month, year, categoryId);
+    if (data) {
+      setTransactions(data.transactionsPerCategory || []);
+      setIsLoading(false);
+      setFadeIn(true);
     } else {
       setIsLoading(true);
     }

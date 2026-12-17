@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { goToPage } from "../../Routes/Coordinator";
 import { NavContainer, NavItem } from "./StyledMenu";
 import { FaReceipt, FaBuildingColumns, FaArrowRightFromBracket } from "react-icons/fa6";
+import { clearSessionStorage } from "../../utils/expenseCache";
 
 export const Menu = () => {
   const navigate = useNavigate();
@@ -15,7 +16,7 @@ export const Menu = () => {
 
   const handleNavigation = (url) => {
     if (url === "/login") {
-      localStorage.clear();
+      clearSessionStorage();
     }
     goToPage(navigate, url);
   };
