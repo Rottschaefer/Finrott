@@ -77,10 +77,12 @@ export const getFixedTransactionsAmount = async (
   return output;
 };
 
-export const getFixedTransactions = async (config) => {
+export const getFixedTransactions = async (config, monthPage, yearPage) => {
   let output;
+  const query =
+    monthPage && yearPage ? `?month=${monthPage}&year=${yearPage}` : "";
   await axios
-    .get(`${BASE_URL}/fixed_transactions`, config)
+    .get(`${BASE_URL}/fixed_transactions${query}`, config)
     .then((response) => {
       output = response.data;
     })
@@ -107,9 +109,20 @@ export const addFixedTransaction = async (config, body) => {
   return response.data;
 };
 
-export const deleteFixedTransaction = async (config, id) => {
+export const deleteFixedTransaction = async (config, id, options = {}) => {
+  const params = new URLSearchParams();
+  if (options?.scope) {
+    params.set("scope", options.scope);
+  }
+  if (options?.month !== undefined && options?.month !== null) {
+    params.set("month", String(options.month));
+  }
+  if (options?.year !== undefined && options?.year !== null) {
+    params.set("year", String(options.year));
+  }
+  const query = params.toString() ? `?${params.toString()}` : "";
   const response = await axios.delete(
-    `${BASE_URL}/fixed_transactions/${id}`,
+    `${BASE_URL}/fixed_transactions/${id}${query}`,
     config
   );
   return response.data;

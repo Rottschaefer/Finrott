@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AddTransactionPopUp } from "../Components/PopUps/AddTransactionPopUp/AddTransactionPopUp";
 import { TransactionInfoPopUp } from "../Components/PopUps/TransactionInfoPopUp/TransactionInfoPopUp";
 import { AddAccountPopUp } from "../Components/PopUps/AddAccountPopUp/AddAccountPopUp";
+import { FixedDeleteScopePopUp } from "../Components/PopUps/FixedDeleteScopePopUp/FixedDeleteScopePopUp";
 import { RootPopUp } from "../Components/PopUps/RootPopUp/RootPopUp";
 import * as txRequests from "../Requests/transactionsRequests";
 
@@ -151,6 +152,51 @@ describe("CRUD Modals and PopUps", () => {
       fireEvent.click(screen.getByRole("switch"));
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
       expect(await screen.findByText(/erro ao salvar transação/i)).toBeInTheDocument();
+    });
+
+    it("supports optional effective_until for fixed expenses and pre-fills viewed month", async () => {
+      txRequests.addFixedTransaction.mockResolvedValueOnce({ id: 99 });
+
+      render(
+        <AddTransactionPopUp
+          category={{ descriptionTranslated: "Moradia" }}
+          token="fake-jwt"
+          showAddTransactionPopUp={true}
+          setShowAddTransactionPopUp={vi.fn()}
+          setUpdatePage={vi.fn()}
+          defaultMonth={1}
+          defaultYear={2027}
+        />
+      );
+
+      expect(screen.getByLabelText(/data/i).value).toBe("2027-01-01");
+      expect(screen.queryByLabelText(/repetir até/i)).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText(/descrição/i), { target: { value: "Curso Anual" } });
+      fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "300" } });
+      fireEvent.click(screen.getByRole("switch"));
+
+      const endMonthInput = screen.getByLabelText(/repetir até/i);
+      fireEvent.change(endMonthInput, { target: { value: "2026-12" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
+      expect(
+        await screen.findByText(/mês de término não pode ser anterior/i)
+      ).toBeInTheDocument();
+      expect(txRequests.addFixedTransaction).not.toHaveBeenCalled();
+
+      fireEvent.change(endMonthInput, { target: { value: "2027-06" } });
+      fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
+      await waitFor(() => {
+        expect(txRequests.addFixedTransaction).toHaveBeenCalledWith(
+          { headers: { Authorization: "fake-jwt" } },
+          expect.objectContaining({
+            description: "Curso Anual",
+            amount: 300,
+            effective_from: "2027-01",
+            effective_until: "2027-06",
+          })
+        );
+      });
     });
 
     it("syncs selected category when category prop changes", () => {
@@ -360,8 +406,10 @@ describe("CRUD Modals and PopUps", () => {
       });
     });
 
-    it("updates and deletes fixed transactions and displays API errors", async () => {
-      txRequests.updateFixedTransaction.mockRejectedValueOnce(new Error("fail"));
+    it("updates and deletes fixed transactions with scope selector and displays API errors", async () => {
+      txRequests.updateFixedTransaction
+        .mockRejectedValueOnce(new Error("fail"))
+        .mockResolvedValueOnce({ id: 88 });
       txRequests.deleteFixedTransaction.mockResolvedValueOnce({});
       vi.spyOn(window, "confirm").mockReturnValue(true);
 
@@ -372,20 +420,70 @@ describe("CRUD Modals and PopUps", () => {
             showTransactionInfoPopUp={true}
             setShowTransactionInfoPopUp={vi.fn()}
             setUpdatePage={vi.fn()}
+            month={12}
+            year={2026}
           />
         </MemoryRouter>
       );
 
+      const scopeSelect = screen.getByLabelText(/aplicar alteração em/i);
+      expect(scopeSelect.value).toBe("from_this_month");
+
       fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
       expect(await screen.findByText(/erro ao atualizar transação/i)).toBeInTheDocument();
+
+      // Switch to "this_month" (hides effective_until) and update
+      fireEvent.change(scopeSelect, { target: { value: "this_month" } });
+      expect(screen.queryByLabelText(/repetir até/i)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
+      await waitFor(() => {
+        expect(txRequests.updateFixedTransaction).toHaveBeenLastCalledWith(
+          { headers: { Authorization: "fake-jwt" } },
+          expect.objectContaining({
+            scope: "this_month",
+            month: 12,
+            year: 2026,
+          }),
+          88
+        );
+      });
 
       fireEvent.click(screen.getByRole("button", { name: /excluir transação/i }));
       await waitFor(() => {
         expect(txRequests.deleteFixedTransaction).toHaveBeenCalledWith(
           { headers: { Authorization: "fake-jwt" } },
-          88
+          88,
+          { scope: "this_month", month: 12, year: 2026 }
         );
       });
+    });
+
+    it("renders FixedDeleteScopePopUp and forwards selected scope", () => {
+      const onClose = vi.fn();
+      const onConfirm = vi.fn();
+
+      render(
+        <FixedDeleteScopePopUp
+          show={true}
+          transaction={{ id: 55, description: "Aluguel" }}
+          month={12}
+          year={2026}
+          onClose={onClose}
+          onConfirm={onConfirm}
+        />
+      );
+
+      expect(screen.getByText("Excluir Custo Fixo")).toBeInTheDocument();
+      expect(screen.getByLabelText(/escopo da exclusão/i).value).toBe("from_this_month");
+
+      fireEvent.change(screen.getByLabelText(/escopo da exclusão/i), {
+        target: { value: "all" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /confirmar exclusão/i }));
+      expect(onConfirm).toHaveBeenCalledWith("all");
+
+      fireEvent.click(screen.getByRole("button", { name: /cancelar/i }));
+      expect(onClose).toHaveBeenCalled();
     });
 
     it("syncs form fields and clears errors when transaction prop changes", async () => {

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Finrott FastAPI backend service"
 requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.14.0",
     "bcrypt>=4.2.0",
     "email-validator>=2.2.0",
     "fastapi>=0.115.0",

@@ -85,7 +85,8 @@ export const StyledInput = styled.input`
   color-scheme: dark;
   transition: border-color 0.1s ease, background 0.1s ease;
 
-  &[type="date"] {
+  &[type="date"],
+  &[type="month"] {
     min-height: 42px;
     line-height: 1.2;
     text-align: left;

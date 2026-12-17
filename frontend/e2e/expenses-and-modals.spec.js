@@ -240,4 +240,56 @@ test.describe("Expenses, Category Details, and Modals", () => {
 
     await expect(page.getByText("Café Especial Editado")).toHaveCount(0);
   });
+
+  test("Fixed expense created in Dec 2026 does not alter Nov 2026 and supports scoped edit/cancel", async ({
+    page,
+  }) => {
+    await page.goto("/expenses");
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+
+    // Add a fixed expense starting in Dec 2026
+    await page.getByRole("button", { name: "Nova Transação" }).first().click();
+    await expect(page.getByRole("heading", { name: "Nova Transação" })).toBeVisible();
+
+    await page.locator("#description").fill("Academia Mensal");
+    await page.locator("#amount").fill("200,00");
+    await page.locator("#date").fill("2026-12-05");
+    await page.getByRole("switch").click();
+    await assertInputsAntiZoom(page);
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+
+    await page.getByRole("button", { name: "+ Adicionar Transação" }).click();
+    await expect(page.getByRole("heading", { name: "Nova Transação" })).toHaveCount(0);
+
+    // Navigate to Nov 2026: Academia Mensal must NOT appear (Aluguel 1500 only aligned to Dec -> Nov fixed = R$ 0,00)
+    await page.locator('[title="Mês anterior"]').click();
+    await expect(page.getByText("Novembro 2026")).toBeVisible();
+    await expect(page.getByText(/R\$\s*0,00/).first()).toBeVisible();
+
+    // Go to Jan 2027: Academia Mensal (200) + Aluguel (1500) = 1.700,00
+    await page.getByRole("button", { name: "Hoje" }).click();
+    await expect(page.getByText("Dezembro 2026")).toBeVisible();
+    await page.locator('[title="Próximo mês"]').click();
+    await expect(page.getByText("Janeiro 2027")).toBeVisible();
+
+    // Navigate to /expenses/custos-fixos?month=1&year=2027 to test scoped cancel from Jan 2027 onward
+    await page.goto("/expenses/custos-fixos?month=1&year=2027");
+    await expect(page.getByText("Academia Mensal")).toBeVisible();
+
+    const academiaCard = page
+      .locator('[title="Clique para ver detalhes / ações"]')
+      .filter({ hasText: "Academia Mensal" });
+    await academiaCard.click();
+    await academiaCard.locator('[title="Excluir transação"]').click();
+
+    await expect(page.getByRole("heading", { name: "Excluir Custo Fixo" })).toBeVisible();
+    await assertInputsAntiZoom(page);
+    await page.getByRole("button", { name: "Confirmar Exclusão" }).click();
+
+    await expect(page.getByText("Academia Mensal")).toHaveCount(0);
+
+    // Dec 2026 still preserves Academia Mensal
+    await page.goto("/expenses/custos-fixos?month=12&year=2026");
+    await expect(page.getByText("Academia Mensal")).toBeVisible();
+  });
 });

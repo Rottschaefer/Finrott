@@ -22,11 +22,14 @@ const DEFAULT_TRANSACTIONS = [
 const DEFAULT_FIXED_TRANSACTIONS = [
   {
     id: 101,
+    series_id: 'series-101',
     description: 'Aluguel',
     amount: 1500.0,
     category: 'Aluguel',
     category_id: '17010000',
     date: '2026-12-05',
+    effective_from: '2026-12-01',
+    effective_until: null,
     is_a_fixed_transaction: true,
   },
 ];
@@ -66,6 +69,41 @@ function matchesMonthYear(dateStr, monthParam, yearParam) {
   const txYear = Number(parts[0]);
   const txMonth = Number(parts[1]);
   return txYear === Number(yearParam) && txMonth === Number(monthParam);
+}
+
+function toMonthKey(value) {
+  if (!value) return null;
+  const match = String(value).match(/^(\d{4})-(\d{2})/);
+  if (!match) return null;
+  return `${match[1]}-${match[2]}`;
+}
+
+function shiftMonthKey(monthKey, delta) {
+  const [yStr, mStr] = monthKey.split('-');
+  let y = Number(yStr);
+  let m = Number(mStr) + delta;
+  if (m > 12) {
+    m = 1;
+    y += 1;
+  } else if (m < 1) {
+    m = 12;
+    y -= 1;
+  }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+
+function monthKeyToDate(monthKey) {
+  return monthKey ? `${monthKey}-01` : null;
+}
+
+function isFixedActiveInMonth(item, monthParam, yearParam) {
+  if (!monthParam || !yearParam) return true;
+  const target = `${String(Number(yearParam))}-${String(Number(monthParam)).padStart(2, '0')}`;
+  const start = toMonthKey(item.effective_from);
+  const end = toMonthKey(item.effective_until);
+  const startsOk = !start || start <= target;
+  const endsOk = !end || end >= target;
+  return startsOk && endsOk;
 }
 
 function computeAmountsPerCategory(transactions, monthParam, yearParam) {
@@ -134,6 +172,7 @@ export async function setupMockApi(page, initialState = {}) {
         const day = String(ftx.date).split('T')[0].split('-')[2] || '05';
         ftx.date = `${paddedYear}-${paddedMonth}-${day}`;
       }
+      ftx.effective_from = `${paddedYear}-${paddedMonth}-01`;
     }
   };
 
@@ -215,10 +254,10 @@ export async function setupMockApi(page, initialState = {}) {
     }
 
     if (method === 'GET' && path === '/categories/fixed_transactions') {
-      const totalAmount = state.fixedTransactions.reduce(
-        (sum, item) => sum + (Number(item.amount) || 0),
-        0
-      );
+      alignDefaultFixturesToMonthYear(monthParam, yearParam);
+      const totalAmount = state.fixedTransactions
+        .filter((item) => isFixedActiveInMonth(item, monthParam, yearParam))
+        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
       return json(200, { total_amount: totalAmount });
     }
 
@@ -287,17 +326,34 @@ export async function setupMockApi(page, initialState = {}) {
     }
 
     if (method === 'GET' && path === '/fixed_transactions') {
-      return json(200, state.fixedTransactions);
+      alignDefaultFixturesToMonthYear(monthParam, yearParam);
+      return json(
+        200,
+        state.fixedTransactions.filter((item) =>
+          isFixedActiveInMonth(item, monthParam, yearParam)
+        )
+      );
     }
 
     if (method === 'POST' && path === '/fixed_transactions') {
+      const dateStr = payload.date || '2026-12-15';
+      const effFrom = monthKeyToDate(
+        toMonthKey(payload.effective_from || dateStr) || '2026-12'
+      );
+      const effUntil = payload.effective_until
+        ? monthKeyToDate(toMonthKey(payload.effective_until))
+        : null;
+      const id = state.nextId++;
       const entry = {
-        id: state.nextId++,
+        id,
+        series_id: `series-${id}`,
         description: payload.description || '',
         amount: Number(payload.amount) || 0,
         category: payload.category || 'Custos Fixos',
         category_id: String(payload.category_id || 'outros'),
-        date: payload.date || '2026-12-15',
+        date: dateStr,
+        effective_from: effFrom,
+        effective_until: effUntil,
         is_a_fixed_transaction: true,
       };
       state.fixedTransactions.push(entry);
@@ -312,23 +368,222 @@ export async function setupMockApi(page, initialState = {}) {
       if (idx === -1) {
         return json(404, { detail: 'Fixed transaction not found' });
       }
-      state.fixedTransactions[idx] = {
-        ...state.fixedTransactions[idx],
-        ...payload,
-        id: state.fixedTransactions[idx].id,
-        amount:
-          payload.amount !== undefined
-            ? Number(payload.amount)
-            : state.fixedTransactions[idx].amount,
-      };
-      return json(200, state.fixedTransactions[idx]);
+
+      const current = state.fixedTransactions[idx];
+      const scope = payload.scope || url.searchParams.get('scope') || 'all';
+      const reqMonth = payload.month || monthParam;
+      const reqYear = payload.year || yearParam;
+      const targetKey =
+        reqMonth && reqYear
+          ? `${String(Number(reqYear))}-${String(Number(reqMonth)).padStart(2, '0')}`
+          : null;
+
+      const contentUpdates = {};
+      for (const field of ['description', 'amount', 'category', 'category_id', 'date']) {
+        if (payload[field] !== undefined) {
+          contentUpdates[field] =
+            field === 'amount' ? Number(payload[field]) : payload[field];
+        }
+      }
+      const hasExplicitEnd = Object.prototype.hasOwnProperty.call(
+        payload,
+        'effective_until'
+      );
+      const explicitEndDate = hasExplicitEnd
+        ? monthKeyToDate(toMonthKey(payload.effective_until))
+        : undefined;
+
+      const seriesId = current.series_id || `series-${current.id}`;
+      current.series_id = seriesId;
+
+      if (scope === 'all') {
+        for (const sl of state.fixedTransactions) {
+          if (sl.series_id === seriesId) {
+            Object.assign(sl, contentUpdates);
+          }
+        }
+        if (hasExplicitEnd) {
+          const endKey = toMonthKey(explicitEndDate);
+          if (endKey) {
+            state.fixedTransactions = state.fixedTransactions.filter((sl) => {
+              if (sl.series_id !== seriesId) return true;
+              const startKey = toMonthKey(sl.effective_from);
+              if (startKey && startKey > endKey) return false;
+              const slEndKey = toMonthKey(sl.effective_until);
+              if (!slEndKey || slEndKey > endKey) {
+                sl.effective_until = explicitEndDate;
+              }
+              return true;
+            });
+          } else {
+            const slices = state.fixedTransactions.filter(
+              (sl) => sl.series_id === seriesId
+            );
+            if (slices.length > 0) {
+              slices[slices.length - 1].effective_until = null;
+            }
+          }
+        }
+        return json(200, current);
+      }
+
+      if (scope === 'from_this_month' && targetKey) {
+        const futureSlices = state.fixedTransactions.filter(
+          (sl) =>
+            sl.series_id === seriesId &&
+            sl.id !== current.id &&
+            toMonthKey(sl.effective_from) > targetKey
+        );
+        let inheritedEnd = current.effective_until || null;
+        if (hasExplicitEnd) {
+          inheritedEnd = explicitEndDate;
+        } else {
+          const relevant = [current, ...futureSlices];
+          if (relevant.some((sl) => !sl.effective_until)) {
+            inheritedEnd = null;
+          } else {
+            inheritedEnd = relevant
+              .map((sl) => sl.effective_until)
+              .sort()
+              .pop();
+          }
+        }
+        const futureIds = new Set(futureSlices.map((sl) => sl.id));
+        state.fixedTransactions = state.fixedTransactions.filter(
+          (sl) => !futureIds.has(sl.id)
+        );
+        const startKey = toMonthKey(current.effective_from);
+        if (startKey && startKey < targetKey) {
+          current.effective_until = monthKeyToDate(shiftMonthKey(targetKey, -1));
+          const newSlice = {
+            ...current,
+            ...contentUpdates,
+            id: state.nextId++,
+            series_id: seriesId,
+            effective_from: monthKeyToDate(targetKey),
+            effective_until: inheritedEnd,
+          };
+          state.fixedTransactions.push(newSlice);
+          return json(200, newSlice);
+        }
+        Object.assign(current, contentUpdates, {
+          effective_from: current.effective_from || monthKeyToDate(targetKey),
+          effective_until: inheritedEnd,
+        });
+        return json(200, current);
+      }
+
+      if (scope === 'this_month' && targetKey) {
+        const origStart = toMonthKey(current.effective_from);
+        const origEnd = toMonthKey(current.effective_until);
+        const origEndDate = current.effective_until || null;
+        const startsAtTarget = origStart === targetKey;
+        const endsAtTarget = origEnd === targetKey;
+
+        if (startsAtTarget && endsAtTarget) {
+          Object.assign(current, contentUpdates);
+          return json(200, current);
+        }
+        if (startsAtTarget) {
+          state.fixedTransactions.push({
+            ...current,
+            id: state.nextId++,
+            series_id: seriesId,
+            effective_from: monthKeyToDate(shiftMonthKey(targetKey, 1)),
+            effective_until: origEndDate,
+          });
+          Object.assign(current, contentUpdates, {
+            effective_until: monthKeyToDate(targetKey),
+          });
+          return json(200, current);
+        }
+        const targetSlice = {
+          ...current,
+          ...contentUpdates,
+          id: state.nextId++,
+          series_id: seriesId,
+          effective_from: monthKeyToDate(targetKey),
+          effective_until: monthKeyToDate(targetKey),
+        };
+        if (!endsAtTarget) {
+          state.fixedTransactions.push({
+            ...current,
+            id: state.nextId++,
+            series_id: seriesId,
+            effective_from: monthKeyToDate(shiftMonthKey(targetKey, 1)),
+            effective_until: origEndDate,
+          });
+        }
+        current.effective_until = monthKeyToDate(shiftMonthKey(targetKey, -1));
+        state.fixedTransactions.push(targetSlice);
+        return json(200, targetSlice);
+      }
+
+      Object.assign(current, contentUpdates);
+      return json(200, current);
     }
 
     if (method === 'DELETE' && path.startsWith('/fixed_transactions/')) {
       const id = path.slice('/fixed_transactions/'.length);
-      state.fixedTransactions = state.fixedTransactions.filter(
-        (tx) => String(tx.id) !== String(id)
+      const current = state.fixedTransactions.find(
+        (tx) => String(tx.id) === String(id)
       );
+      if (!current) {
+        return json(404, { detail: 'Fixed transaction not found' });
+      }
+      const scope = url.searchParams.get('scope') || 'all';
+      const targetKey =
+        monthParam && yearParam
+          ? `${String(Number(yearParam))}-${String(Number(monthParam)).padStart(2, '0')}`
+          : null;
+      const seriesId = current.series_id || `series-${current.id}`;
+
+      if (scope === 'all' || !targetKey) {
+        state.fixedTransactions = state.fixedTransactions.filter(
+          (tx) => (tx.series_id || `series-${tx.id}`) !== seriesId
+        );
+        return json(200, { ok: true });
+      }
+
+      if (scope === 'from_this_month') {
+        state.fixedTransactions = state.fixedTransactions.filter((tx) => {
+          if (tx.id === current.id) return true;
+          if ((tx.series_id || `series-${tx.id}`) !== seriesId) return true;
+          return toMonthKey(tx.effective_from) <= targetKey;
+        });
+        const startKey = toMonthKey(current.effective_from);
+        if (startKey && startKey < targetKey) {
+          current.effective_until = monthKeyToDate(shiftMonthKey(targetKey, -1));
+        } else {
+          state.fixedTransactions = state.fixedTransactions.filter(
+            (tx) => tx.id !== current.id
+          );
+        }
+        return json(200, { ok: true });
+      }
+
+      // scope === 'this_month'
+      const origStart = toMonthKey(current.effective_from);
+      const origEnd = toMonthKey(current.effective_until);
+      const origEndDate = current.effective_until || null;
+      if (origStart === targetKey && origEnd === targetKey) {
+        state.fixedTransactions = state.fixedTransactions.filter(
+          (tx) => tx.id !== current.id
+        );
+      } else if (origStart === targetKey) {
+        current.effective_from = monthKeyToDate(shiftMonthKey(targetKey, 1));
+      } else if (origEnd === targetKey) {
+        current.effective_until = monthKeyToDate(shiftMonthKey(targetKey, -1));
+      } else {
+        state.fixedTransactions.push({
+          ...current,
+          id: state.nextId++,
+          series_id: seriesId,
+          effective_from: monthKeyToDate(shiftMonthKey(targetKey, 1)),
+          effective_until: origEndDate,
+        });
+        current.effective_until = monthKeyToDate(shiftMonthKey(targetKey, -1));
+      }
       return json(200, { ok: true });
     }
 

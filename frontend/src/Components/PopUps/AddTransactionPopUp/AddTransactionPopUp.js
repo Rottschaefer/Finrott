@@ -62,13 +62,37 @@ const CheckboxSubtitle = styled.span`
   color: var(--text-secondary);
 `;
 
-const getInitialState = (defaultCat) => ({
+const FieldHint = styled.span`
+  font-family: var(--font-pixel-mono);
+  font-size: 0.72rem;
+  color: var(--text-tertiary, #D6BC8B);
+`;
+
+const resolveDefaultDate = (defaultMonth, defaultYear) => {
+  const today = new Date();
+  const currentMonth = today.getMonth() + 1;
+  const currentYear = today.getFullYear();
+
+  if (
+    defaultMonth &&
+    defaultYear &&
+    (Number(defaultMonth) !== currentMonth || Number(defaultYear) !== currentYear)
+  ) {
+    const mm = String(Number(defaultMonth)).padStart(2, "0");
+    return `${Number(defaultYear)}-${mm}-01`;
+  }
+
+  return today.toISOString().split("T")[0];
+};
+
+const getInitialState = (defaultCat, defaultMonth, defaultYear) => ({
   description: "",
   amount: "",
   category: defaultCat,
   category_id: "",
-  date: new Date().toISOString().split("T")[0],
+  date: resolveDefaultDate(defaultMonth, defaultYear),
   is_a_fixed_transaction: false,
+  effective_until: "",
 });
 
 export const AddTransactionPopUp = ({
@@ -77,6 +101,8 @@ export const AddTransactionPopUp = ({
   token,
   setUpdatePage,
   showAddTransactionPopUp,
+  defaultMonth,
+  defaultYear,
 }) => {
   const [errorMessage, setErrorMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -86,14 +112,16 @@ export const AddTransactionPopUp = ({
       ? category.descriptionTranslated
       : (categories.results[0] && categories.results[0].descriptionTranslated) || "";
 
-  const [state, setState] = useState(() => getInitialState(defaultCategory));
+  const [state, setState] = useState(() =>
+    getInitialState(defaultCategory, defaultMonth, defaultYear)
+  );
   const wasOpenRef = useRef(showAddTransactionPopUp);
 
   useEffect(() => {
     if (showAddTransactionPopUp) {
       setErrorMessage("");
       if (!wasOpenRef.current) {
-        setState(getInitialState(defaultCategory));
+        setState(getInitialState(defaultCategory, defaultMonth, defaultYear));
       } else {
         setState((prev) => ({
           ...prev,
@@ -102,7 +130,7 @@ export const AddTransactionPopUp = ({
       }
     }
     wasOpenRef.current = showAddTransactionPopUp;
-  }, [defaultCategory, showAddTransactionPopUp]);
+  }, [defaultCategory, defaultMonth, defaultYear, showAddTransactionPopUp]);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -132,6 +160,16 @@ export const AddTransactionPopUp = ({
         return;
       }
 
+      const startMonth = state.date.slice(0, 7);
+      if (
+        state.is_a_fixed_transaction &&
+        state.effective_until &&
+        state.effective_until < startMonth
+      ) {
+        setErrorMessage("O mês de término não pode ser anterior à data de início.");
+        return;
+      }
+
       setIsLoading(true);
       setErrorMessage("");
 
@@ -154,7 +192,14 @@ export const AddTransactionPopUp = ({
       };
 
       if (state.is_a_fixed_transaction) {
-        await addFixedTransaction(config, body);
+        const fixedBody = {
+          ...body,
+          effective_from: startMonth,
+        };
+        if (state.effective_until) {
+          fixedBody.effective_until = state.effective_until;
+        }
+        await addFixedTransaction(config, fixedBody);
       } else {
         body = {
           transactions: [body],
@@ -163,7 +208,7 @@ export const AddTransactionPopUp = ({
       }
 
       setIsLoading(false);
-      setState(getInitialState(defaultCategory));
+      setState(getInitialState(defaultCategory, defaultMonth, defaultYear));
       setUpdatePage((prev) => !prev);
       setShowAddTransactionPopUp(false);
     } catch (error) {
@@ -240,6 +285,20 @@ export const AddTransactionPopUp = ({
             </CheckboxLabelGroup>
             <SpecialCheckBox setState={setState} state={state} />
           </CheckboxRow>
+
+          {state.is_a_fixed_transaction && (
+            <FormRow>
+              <StyledLabel htmlFor="effective_until">Repetir até (opcional)</StyledLabel>
+              <StyledInput
+                id="effective_until"
+                type="month"
+                name="effective_until"
+                value={state.effective_until}
+                onChange={handleChange}
+              />
+              <FieldHint>Deixe vazio para repetir continuamente</FieldHint>
+            </FormRow>
+          )}
 
           {errorMessage && <ErrorText>{errorMessage}</ErrorText>}
 

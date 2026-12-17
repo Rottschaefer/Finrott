@@ -44,28 +44,54 @@ const getTransactionFormState = (transaction) => ({
   date: transaction?.date
     ? String(transaction.date).split("T")[0]
     : new Date().toISOString().split("T")[0],
+  effective_until: transaction?.effective_until
+    ? String(transaction.effective_until).slice(0, 7)
+    : "",
 });
+
+const resolveTargetPeriod = (monthProp, yearProp, dateStr) => {
+  if (monthProp && yearProp) {
+    return { month: Number(monthProp), year: Number(yearProp) };
+  }
+  if (dateStr && /^\d{4}-\d{2}/.test(String(dateStr))) {
+    const [y, m] = String(dateStr).split("-");
+    return { month: Number(m), year: Number(y) };
+  }
+  const now = new Date();
+  return { month: now.getMonth() + 1, year: now.getFullYear() };
+};
 
 export const TransactionInfoPopUp = ({
   showTransactionInfoPopUp,
   setShowTransactionInfoPopUp,
   transaction,
   setUpdatePage,
+  month,
+  year,
 }) => {
   const [errorMessage, setErrorMessage] = useState("");
   const token = getStoredToken();
   const [isUpdateLoading, setIsUpdateLoading] = useState(false);
   const [isDeleteLoading, setIsDeleteLoading] = useState(false);
+  const [scope, setScope] = useState("from_this_month");
 
   const [state, setState] = useState(() => getTransactionFormState(transaction));
 
   useEffect(() => {
     setErrorMessage("");
+    setScope("from_this_month");
     setState(getTransactionFormState(transaction));
   }, [transaction, showTransactionInfoPopUp]);
 
   const location = useLocation();
   const categoryParam = location.pathname.split("/")[2];
+  const isFixed =
+    categoryParam === "custos-fixos" ||
+    Boolean(transaction?.is_a_fixed_transaction) ||
+    Boolean(transaction?.series_id) ||
+    Boolean(transaction?.effective_from);
+
+  const targetPeriod = resolveTargetPeriod(month, year, state.date);
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -95,6 +121,20 @@ export const TransactionInfoPopUp = ({
         return;
       }
 
+      if (isFixed && scope !== "this_month" && state.effective_until) {
+        const minMonth =
+          scope === "from_this_month"
+            ? `${targetPeriod.year}-${String(targetPeriod.month).padStart(2, "0")}`
+            : transaction?.effective_from
+              ? String(transaction.effective_from).slice(0, 7)
+              : state.date.slice(0, 7);
+
+        if (state.effective_until < minMonth) {
+          setErrorMessage("O mês de término não pode ser anterior ao início da vigência.");
+          return;
+        }
+      }
+
       setIsUpdateLoading(true);
       setErrorMessage("");
 
@@ -116,8 +156,17 @@ export const TransactionInfoPopUp = ({
         category_id: categoryObject ? categoryObject.id : "outros",
       };
 
-      if (categoryParam === "custos-fixos" || transaction.is_a_fixed_transaction) {
-        await updateFixedTransaction(config, body, transaction.id);
+      if (isFixed) {
+        const fixedBody = {
+          ...body,
+          scope,
+          month: targetPeriod.month,
+          year: targetPeriod.year,
+        };
+        if (scope !== "this_month") {
+          fixedBody.effective_until = state.effective_until || null;
+        }
+        await updateFixedTransaction(config, fixedBody, transaction.id);
       } else {
         body = { transactions: [body] };
         await updateTransaction(config, body, transaction.id);
@@ -146,8 +195,12 @@ export const TransactionInfoPopUp = ({
         },
       };
 
-      if (categoryParam === "custos-fixos" || transaction.is_a_fixed_transaction) {
-        await deleteFixedTransaction(config, transaction.id);
+      if (isFixed) {
+        await deleteFixedTransaction(config, transaction.id, {
+          scope,
+          month: targetPeriod.month,
+          year: targetPeriod.year,
+        });
       } else {
         await deleteTransaction(config, transaction.id);
       }
@@ -221,6 +274,39 @@ export const TransactionInfoPopUp = ({
               ))}
             </StyledSelect>
           </FormRow>
+
+          {isFixed && (
+            <>
+              <FormRow>
+                <StyledLabel htmlFor="edit-scope">Aplicar alteração em</StyledLabel>
+                <StyledSelect
+                  id="edit-scope"
+                  name="scope"
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value)}
+                >
+                  <option value="from_this_month">Deste mês em diante</option>
+                  <option value="this_month">Somente este mês</option>
+                  <option value="all">Todas as ocorrências</option>
+                </StyledSelect>
+              </FormRow>
+
+              {scope !== "this_month" && (
+                <FormRow>
+                  <StyledLabel htmlFor="edit-effective-until">
+                    Repetir até (opcional)
+                  </StyledLabel>
+                  <StyledInput
+                    id="edit-effective-until"
+                    type="month"
+                    name="effective_until"
+                    value={state.effective_until}
+                    onChange={handleChange}
+                  />
+                </FormRow>
+              )}
+            </>
+          )}
 
           {errorMessage && <ErrorText>{errorMessage}</ErrorText>}
 
