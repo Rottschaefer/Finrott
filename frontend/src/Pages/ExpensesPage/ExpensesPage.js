@@ -19,6 +19,10 @@ import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
 import { getStoredToken } from "../../utils/tokenStorage";
 import {
+  getCachedExpenses,
+  setCachedExpenses,
+} from "../../utils/expenseCache";
+import {
   StyledExpensesPage,
   TopNavBar,
   BrandGroup,
@@ -126,14 +130,14 @@ export const ExpensesPage = () => {
         });
         setTotalMonthAmount(formattedTotal);
 
-        // Cache in localStorage
+        // Cache in localStorage scoped per user
         const dataToSave = {
           amountsPerCategory: validAmounts,
           fixedTransactionsAmount: fixedAmount,
           totalMonthAmount: formattedTotal,
           numericTotal: sum,
         };
-        localStorage.setItem(`${month}-${year}`, JSON.stringify(dataToSave));
+        setCachedExpenses(token, month, year, dataToSave);
 
         setIsLoading(false);
         setFadeIn(true);
@@ -191,19 +195,14 @@ export const ExpensesPage = () => {
   useEffect(() => {
     if (!token) return;
 
-    const cached = localStorage.getItem(`${monthPage}-${yearPage}`);
-    if (cached) {
-      try {
-        const data = JSON.parse(cached);
-        setAmountsPerCategory(data.amountsPerCategory || []);
-        setFixedTransactionsAmount(data.fixedTransactionsAmount || 0);
-        setTotalMonthAmount(data.totalMonthAmount || "R$ 0,00");
-        setNumericTotal(data.numericTotal || 0);
-        setIsLoading(false);
-        setFadeIn(true);
-      } catch {
-        setIsLoading(true);
-      }
+    const data = getCachedExpenses(token, monthPage, yearPage);
+    if (data) {
+      setAmountsPerCategory(data.amountsPerCategory || []);
+      setFixedTransactionsAmount(data.fixedTransactionsAmount || 0);
+      setTotalMonthAmount(data.totalMonthAmount || "R$ 0,00");
+      setNumericTotal(data.numericTotal || 0);
+      setIsLoading(false);
+      setFadeIn(true);
     } else {
       setIsLoading(true);
     }

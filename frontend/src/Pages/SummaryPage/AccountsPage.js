@@ -43,8 +43,8 @@ export const AccountsPage = () => {
         if (response && response.data) {
           setAccounts(response.data);
         }
-      } catch (error) {
-        console.error("Error fetching accounts:", error);
+      } catch {
+        // Request failure leaves accounts list empty without logging sensitive details
       } finally {
         setIsLoading(false);
       }

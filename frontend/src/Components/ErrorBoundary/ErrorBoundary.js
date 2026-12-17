@@ -73,10 +73,6 @@ export class ErrorBoundary extends React.Component {
     return { hasError: true };
   }
 
-  componentDidCatch(error, errorInfo) {
-    console.error("ErrorBoundary caught an error:", error, errorInfo);
-  }
-
   handleReload = () => {
     if (typeof this.props.onReset === "function") {
       this.setState({ hasError: false });
