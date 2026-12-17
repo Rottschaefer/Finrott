@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ExpensesPage } from "../Pages/ExpensesPage/ExpensesPage";
 import { TransactionsPerCategoryPage } from "../Pages/TransactionsPerCategoryPage/TransactionsPerCategoryPage";
 import * as txRequests from "../Requests/transactionsRequests";
+import { setCachedExpenses } from "../utils/expenseCache";
 
 vi.mock("../Requests/transactionsRequests", () => ({
   getAmountsPerCategory: vi.fn(),
@@ -113,16 +114,12 @@ describe("ExpensesPage & TransactionsPerCategoryPage Flows", () => {
       localStorage.setItem("token", JSON.stringify("valid-jwt"));
 
       const now = new Date();
-      const cacheKey = `${now.getMonth() + 1}-${now.getFullYear()}`;
-      localStorage.setItem(
-        cacheKey,
-        JSON.stringify({
-          amountsPerCategory: [{ category_id: "cat-food", category: "Alimentação", total_amount: 200 }],
-          fixedTransactionsAmount: 0,
-          totalMonthAmount: "R$ 200,00",
-          numericTotal: 200,
-        })
-      );
+      setCachedExpenses("valid-jwt", now.getMonth() + 1, now.getFullYear(), {
+        amountsPerCategory: [{ category_id: "cat-food", category: "Alimentação", total_amount: 200 }],
+        fixedTransactionsAmount: 0,
+        totalMonthAmount: "R$ 200,00",
+        numericTotal: 200,
+      });
 
       txRequests.getAmountsPerCategory.mockResolvedValue([
         { category_id: "cat-food", category: "Alimentação", total_amount: 200 },

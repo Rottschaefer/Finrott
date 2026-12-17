@@ -1,6 +1,5 @@
-import { useEffect } from "react";
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { logIn, logInWithToken } from "../../Requests/userRequests.js";
 import {
   LoginCard,
@@ -20,9 +19,11 @@ import {
   goToSummaryPage,
 } from "../../Routes/Coordinator.js";
 import { getStoredToken } from "../../utils/tokenStorage.js";
+import { clearSessionStorage } from "../../utils/expenseCache.js";
 
 export const LoginPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [fade, setFade] = useState(false);
 
@@ -57,6 +58,14 @@ export const LoginPage = () => {
     }
   }, []);
 
+  useEffect(() => {
+    if (location.state?.sessionExpired) {
+      setToken(null);
+      setBadRequest(true);
+      setErrorMessage("Sua sessão expirou. Faça login novamente.");
+    }
+  }, [location.state]);
+
   const handleLogIn = async () => {
     try {
       let payload;
@@ -86,6 +95,10 @@ export const LoginPage = () => {
         }
       }
     } catch (error) {
+      if (token) {
+        clearSessionStorage();
+        setToken(null);
+      }
       setIsLoading(false);
 
       setBadRequest(true);
