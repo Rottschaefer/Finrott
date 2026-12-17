@@ -4,6 +4,7 @@ import hmac
 import json
 
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 import pytest
 from sqlmodel import Session
 
@@ -345,3 +346,80 @@ def test_sliding_window_expiry_reset_and_memory_sweep(session: Session) -> None:
         now[0] = 530.0
         assert timed_client.post("/auth/login", json={}).status_code == 401
     timed_app.dependency_overrides.clear()
+
+
+def test_route_limits_map_method_and_path_isolation(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = _register_user(client, "routemap@finrott.com", ip="198.51.100.70")
+    monkeypatch.setattr(settings, "RATE_LIMIT_ROUTE_LIMITS", json.dumps({"GET /accounts": 2}))
+
+    headers = {"Authorization": token}
+    assert client.get("/accounts", headers=headers).status_code == 200
+    assert client.get("/accounts", headers=headers).status_code == 200
+    _assert_rate_limited(client.get("/accounts", headers=headers))
+
+    # Other routes remain unaffected under the general bucket
+    assert client.get("/banks", headers=headers).status_code == 200
+
+
+def test_route_limits_map_path_only_and_zero_kill_switch(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        settings,
+        "RATE_LIMIT_ROUTE_LIMITS",
+        json.dumps({"/banks": 0, "post /auth/login/": 0}),
+    )
+
+    _assert_rate_limited(client.get("/banks"))
+    _assert_rate_limited(client.post("/auth/login", json={}))
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ROUTE_LIMITS", "")
+    monkeypatch.setattr(settings, "RATE_LIMIT_SIGNUP_MAX_REQUESTS", 0)
+    _assert_rate_limited(
+        client.post(
+            "/users",
+            json={"user": {"name": "Blocked", "email": "zero@finrott.com", "password": "secret"}},
+        )
+    )
+
+
+def test_route_limits_map_parameterized_route_template(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    token = _register_user(client, "templatemap@finrott.com", ip="198.51.100.71")
+    monkeypatch.setattr(
+        settings,
+        "RATE_LIMIT_ROUTE_LIMITS",
+        json.dumps({"DELETE /transactions/{transaction_id}": 0}),
+    )
+
+    headers = {"Authorization": token}
+    _assert_rate_limited(client.delete("/transactions/999", headers=headers))
+    assert client.get("/transactions", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad_route_limits",
+    [
+        "{not-valid-json",
+        "[1, 2, 3]",
+        json.dumps({"/banks": -1}),
+        json.dumps({"/banks": True}),
+        json.dumps({"banks": 5}),
+        json.dumps({"123 /banks": 5}),
+        json.dumps({"GET POST /banks": 5}),
+    ],
+)
+def test_route_limits_config_validation_rejects_invalid_values(bad_route_limits: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(
+            JWT_KEY=settings.JWT_KEY,
+            AUTO_CREATE_TABLES=False,
+            RATE_LIMIT_ROUTE_LIMITS=bad_route_limits,
+            _env_file=None,
+        )

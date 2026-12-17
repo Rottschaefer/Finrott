@@ -9,10 +9,17 @@ from fastapi import Request, status
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
+from starlette.routing import Match
 from starlette.types import ASGIApp
 
-from app.config import Settings
+from app.config import Settings, normalize_route_path
 from app.security import decode_token_email
+
+
+IP_SCOPED_ROUTES: frozenset[str] = frozenset({
+    "POST /auth/login",
+    "POST /users",
+})
 
 
 class RateLimitStore(Protocol):
@@ -121,6 +128,45 @@ def resolve_client_ip(request: Request) -> str:
     return "unknown"
 
 
+def _iter_matchable_routes(request: Request):
+    """Itera rotas Starlette e candidatos internos de _IncludedRouter do FastAPI."""
+    for route in getattr(request.app, "routes", ()):
+        if hasattr(route, "effective_candidates"):
+            yield from route.effective_candidates()
+        else:
+            yield route
+
+
+def _resolve_route_limit(
+    request: Request,
+    method: str,
+    route_limits: dict[str, int],
+) -> tuple[str | None, int | None]:
+    """Resolve limite específico por rota ('METHOD /rota', '/rota' ou template FastAPI)."""
+    norm_path = normalize_route_path(request.url.path)
+    method_key = f"{method} {norm_path}"
+    if method_key in route_limits:
+        return method_key, route_limits[method_key]
+    if norm_path in route_limits:
+        return norm_path, route_limits[norm_path]
+
+    if any("{" in key for key in route_limits):
+        for route in _iter_matchable_routes(request):
+            if not hasattr(route, "matches"):
+                continue
+            match, _ = route.matches(request.scope)
+            route_path = getattr(route, "path", None)
+            if match == Match.FULL and isinstance(route_path, str):
+                template_path = normalize_route_path(route_path)
+                template_method_key = f"{method} {template_path}"
+                if template_method_key in route_limits:
+                    return template_method_key, route_limits[template_method_key]
+                if template_path in route_limits:
+                    return template_path, route_limits[template_path]
+
+    return None, None
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Middleware de rate limiting com leitura dinâmica das configurações."""
 
@@ -149,16 +195,20 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         client_ip = resolve_client_ip(request)
+        route_limits = self._settings.route_rate_limits_map
+        matched_key, route_limit = _resolve_route_limit(request, method, route_limits)
 
-        if method == "POST" and path in ("/auth/login", "/auth/login/"):
-            key = f"login:{client_ip}"
-            limit = self._settings.RATE_LIMIT_LOGIN_MAX_REQUESTS
-        elif method == "POST" and path in ("/users", "/users/"):
-            key = f"signup:{client_ip}"
-            limit = self._settings.RATE_LIMIT_SIGNUP_MAX_REQUESTS
+        if matched_key in IP_SCOPED_ROUTES:
+            subject = f"ip:{client_ip}"
         else:
             email = decode_token_email(request.headers.get("authorization"))
-            key = f"user:{email}" if email else f"ip:{client_ip}"
+            subject = f"user:{email}" if email else f"ip:{client_ip}"
+
+        if matched_key is not None and route_limit is not None:
+            key = f"route:{matched_key}:{subject}"
+            limit = route_limit
+        else:
+            key = subject
             limit = self._settings.RATE_LIMIT_GENERAL_MAX_REQUESTS
 
         window_seconds = self._settings.RATE_LIMIT_WINDOW_SECONDS
