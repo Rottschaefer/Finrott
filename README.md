@@ -2,9 +2,10 @@
 
 Finrott is a personal finance and expense tracking web application built as a full-stack monorepo. It enables users to manage bank accounts, categorize variable monthly transactions, track recurring fixed expenses, and visualize spending distribution per category.
 
-## Live Environment
+## Live Environment & Documentation
 
 - **Web Application (Vercel):** https://finrott.vercel.app
+- **Application Requirements & Product Roadmap:** [REQUIREMENTS.md](./REQUIREMENTS.md)
 
 ---
 
@@ -57,7 +58,8 @@ flowchart LR
 ```text
 Finrott/
 ├── docker-compose.yml               # Local PostgreSQL 16 container with persistent volume
-├── README.md                        # Monorepo documentation
+├── README.md                        # Monorepo architecture, setup, and deployment guide
+├── REQUIREMENTS.md                  # Product requirements, domain rules, quality gates, and roadmap
 ├── frontend/                        # React + Vite single-page application
 │   ├── .nvmrc                       # Pins Node.js 24 for local development
 │   ├── index.html                   # Vite HTML entry point
