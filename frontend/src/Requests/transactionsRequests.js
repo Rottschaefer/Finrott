@@ -78,7 +78,6 @@ export const getFixedTransactionsAmount = async (
 };
 
 export const getFixedTransactions = async (config, monthPage, yearPage) => {
-  console.log("searching");
   let output;
   const query =
     monthPage && yearPage ? `?month=${monthPage}&year=${yearPage}` : "";
@@ -111,7 +110,6 @@ export const addFixedTransaction = async (config, body) => {
 };
 
 export const deleteFixedTransaction = async (config, id, options = {}) => {
-  console.log("deleting");
   const params = new URLSearchParams();
   if (options?.scope) {
     params.set("scope", options.scope);
@@ -123,14 +121,9 @@ export const deleteFixedTransaction = async (config, id, options = {}) => {
     params.set("year", String(options.year));
   }
   const query = params.toString() ? `?${params.toString()}` : "";
-  try {
-    const response = await axios.delete(
-      `${BASE_URL}/fixed_transactions/${id}${query}`,
-      config
-    );
-    return response.data;
-  } catch (error) {
-    console.log(error?.response);
-    throw error;
-  }
+  const response = await axios.delete(
+    `${BASE_URL}/fixed_transactions/${id}${query}`,
+    config
+  );
+  return response.data;
 };
