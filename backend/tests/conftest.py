@@ -34,7 +34,12 @@ def client_fixture(session: Session, monkeypatch: pytest.MonkeyPatch) -> Generat
     def get_session_override() -> Generator[Session, None, None]:
         yield session
 
+    if hasattr(app.state, "rate_limit_store"):
+        app.state.rate_limit_store.reset()
+
     app.dependency_overrides[get_session] = get_session_override
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    if hasattr(app.state, "rate_limit_store"):
+        app.state.rate_limit_store.reset()

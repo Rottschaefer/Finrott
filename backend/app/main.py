@@ -4,44 +4,65 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.config import settings
+from app.config import Settings, settings
 from app.database import init_db
+from app.rate_limit import InMemoryRateLimitStore, RateLimitMiddleware, RateLimitStore
 from app.routers import accounts, auth, banks, fixed_transactions, transactions, users
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
-    print("Initializing Finrott backend...")
-    if settings.AUTO_CREATE_TABLES:
-        init_db()
-    yield
+def create_app(
+    app_settings: Settings = settings,
+    rate_limit_store: RateLimitStore | None = None,
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+        print("Initializing Finrott backend...")
+        if app_settings.AUTO_CREATE_TABLES:
+            init_db()
+        yield
+
+    application = FastAPI(
+        title="Finrott API",
+        description="Backend FastAPI do Finrott — controle financeiro pessoal.",
+        version="1.0.0",
+        lifespan=lifespan,
+        docs_url="/docs" if app_settings.ENABLE_DOCS else None,
+        redoc_url="/redoc" if app_settings.ENABLE_DOCS else None,
+        openapi_url="/openapi.json" if app_settings.ENABLE_DOCS else None,
+    )
+
+    store: RateLimitStore = rate_limit_store if rate_limit_store is not None else InMemoryRateLimitStore()
+    application.state.rate_limit_store = store
+
+    # Registrado antes do CORSMiddleware para que respostas 429 preservem headers CORS
+    application.add_middleware(
+        RateLimitMiddleware,
+        store=store,
+        app_settings=app_settings,
+    )
+
+    allow_origins = app_settings.cors_origins_list
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=allow_origins,
+        allow_credentials=allow_origins != ["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    application.include_router(auth.router)
+    application.include_router(users.router)
+    application.include_router(accounts.router)
+    application.include_router(banks.router)
+    application.include_router(transactions.router)
+    application.include_router(fixed_transactions.router)
+
+    @application.get("/up", tags=["Health"])
+    def health_check() -> dict[str, str]:
+        """Healthcheck compatível com a rota `/up` anterior do Rails."""
+        return {"status": "ok"}
+
+    return application
 
 
-app = FastAPI(
-    title="Finrott API",
-    description="Backend FastAPI do Finrott — controle financeiro pessoal.",
-    version="1.0.0",
-    lifespan=lifespan,
-)
-
-allow_origins = settings.cors_origins_list
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allow_origins,
-    allow_credentials=allow_origins != ["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-app.include_router(auth.router)
-app.include_router(users.router)
-app.include_router(accounts.router)
-app.include_router(banks.router)
-app.include_router(transactions.router)
-app.include_router(fixed_transactions.router)
-
-
-@app.get("/up", tags=["Health"])
-def health_check() -> dict[str, str]:
-    """Healthcheck compatível com a rota `/up` anterior do Rails."""
-    return {"status": "ok"}
+app = create_app(settings)
