@@ -96,14 +96,22 @@ describe("ExpensesPage & TransactionsPerCategoryPage Flows", () => {
         );
       });
 
-      // Desktop split view: click Custos Fixos card (66.7% of R$ 1.500,00) and delete fixed transaction
+      // Desktop split view: click Custos Fixos card (66.7% of R$ 1.500,00) and delete fixed transaction via scope modal
       fireEvent.click(screen.getByText(/66\.7% do total do mês/));
       expect(await screen.findByText("Aluguel Apartamento")).toBeInTheDocument();
       fireEvent.click(screen.getByTitle("Excluir transação"));
+      expect(await screen.findByText("Excluir Custo Fixo")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /confirmar exclusão/i }));
+      const now = new Date();
       await waitFor(() => {
         expect(txRequests.deleteFixedTransaction).toHaveBeenCalledWith(
           { headers: { Authorization: "valid-jwt" } },
-          2
+          2,
+          {
+            scope: "from_this_month",
+            month: now.getMonth() + 1,
+            year: now.getFullYear(),
+          }
         );
       });
     });
@@ -179,11 +187,23 @@ describe("ExpensesPage & TransactionsPerCategoryPage Flows", () => {
       expect(await screen.findByText("Back to Expenses")).toBeInTheDocument();
     });
 
-    it("loads Custos Fixos page and renders empty state when list is empty", async () => {
+    it("loads Custos Fixos page, passes month/year, and opens scoped delete modal", async () => {
       localStorage.setItem("token", JSON.stringify("valid-jwt"));
-      txRequests.getFixedTransactions.mockResolvedValue([]);
+      txRequests.getFixedTransactions
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: 21,
+            description: "Academia",
+            amount: 120,
+            category: "Saúde",
+            date: "2026-12-05",
+            is_a_fixed_transaction: true,
+          },
+        ]);
+      txRequests.deleteFixedTransaction.mockResolvedValueOnce({});
 
-      render(
+      const { unmount } = render(
         <MemoryRouter initialEntries={["/expenses/custos-fixos?month=12&year=2026"]}>
           <TransactionsPerCategoryPage />
         </MemoryRouter>
@@ -191,9 +211,37 @@ describe("ExpensesPage & TransactionsPerCategoryPage Flows", () => {
 
       expect(await screen.findByRole("heading", { name: "Custos Fixos" })).toBeInTheDocument();
       expect(screen.getByText("Nenhuma transação nesta categoria")).toBeInTheDocument();
+      expect(txRequests.getFixedTransactions).toHaveBeenCalledWith(
+        { headers: { Authorization: "valid-jwt" } },
+        12,
+        2026
+      );
 
       fireEvent.click(screen.getByText("Adicionar Gasto"));
       expect(await screen.findByText("Nova Transação")).toBeInTheDocument();
+      unmount();
+
+      render(
+        <MemoryRouter initialEntries={["/expenses/custos-fixos?month=12&year=2026"]}>
+          <TransactionsPerCategoryPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("Academia")).toBeInTheDocument();
+      fireEvent.click(screen.getByTitle("Excluir transação"));
+      expect(await screen.findByText("Excluir Custo Fixo")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/escopo da exclusão/i), {
+        target: { value: "this_month" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /confirmar exclusão/i }));
+
+      await waitFor(() => {
+        expect(txRequests.deleteFixedTransaction).toHaveBeenCalledWith(
+          { headers: { Authorization: "valid-jwt" } },
+          21,
+          { scope: "this_month", month: 12, year: 2026 }
+        );
+      });
     });
   });
 });

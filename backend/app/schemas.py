@@ -1,8 +1,8 @@
-from datetime import date, datetime, time
+from datetime import date as DateType, datetime, time
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 def unwrap_key(data: Any, key: str) -> Any:
@@ -16,7 +16,7 @@ def parse_datetime_value(value: Any) -> datetime | None:
     """Converte strings ISO ou YYYY-MM-DD enviadas pelo frontend em datetime."""
     if value is None or isinstance(value, datetime):
         return value
-    if isinstance(value, date):
+    if isinstance(value, DateType):
         return datetime.combine(value, time.min)
     if isinstance(value, str):
         cleaned = value.strip()
@@ -28,7 +28,7 @@ def parse_datetime_value(value: Any) -> datetime | None:
             dt = datetime.fromisoformat(cleaned)
             return dt.replace(tzinfo=None)
         except ValueError:
-            parsed_date = date.fromisoformat(cleaned[:10])
+            parsed_date = DateType.fromisoformat(cleaned[:10])
             return datetime.combine(parsed_date, time.min)
     raise ValueError("Data inválida")
 
@@ -213,16 +213,63 @@ class TransactionsPerCategoryResponse(BaseModel):
     transactionsPerCategory: list[Any]
 
 
+def parse_month_start(value: Any) -> DateType | None:
+    """Normaliza datas (`YYYY-MM`, `YYYY-MM-DD`, ISO ou date/datetime) para o 1º dia do mês."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return DateType(value.year, value.month, 1)
+    if isinstance(value, DateType):
+        return DateType(value.year, value.month, 1)
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) == 7 and cleaned[4] == "-":
+            year_str, month_str = cleaned.split("-")
+            year_num = int(year_str)
+            month_num = int(month_str)
+            return DateType(year_num, month_num, 1)
+        parsed_dt = parse_datetime_value(cleaned)
+        if parsed_dt is None:
+            return None
+        return DateType(parsed_dt.year, parsed_dt.month, 1)
+    raise ValueError("Competência mensal inválida")
+
+
+FixedTransactionScope = Literal["this_month", "from_this_month", "all"]
+
+
 class FixedTransactionCreate(BaseModel):
     description: str
     amount: float
     category: str
     date: str | None = None
+    effective_from: DateType | None = None
+    effective_until: DateType | None = None
 
     @model_validator(mode="before")
     @classmethod
     def unwrap_fixed(cls, data: Any) -> Any:
-        return unwrap_key(data, "fixed_transaction")
+        unwrapped = unwrap_key(data, "fixed_transaction")
+        if isinstance(unwrapped, dict):
+            updated = dict(unwrapped)
+            if "effective_from" in updated:
+                updated["effective_from"] = parse_month_start(updated["effective_from"])
+            if "effective_until" in updated:
+                updated["effective_until"] = parse_month_start(updated["effective_until"])
+            return updated
+        return unwrapped
+
+    @model_validator(mode="after")
+    def validate_validity_range(self) -> "FixedTransactionCreate":
+        if (
+            self.effective_from is not None
+            and self.effective_until is not None
+            and self.effective_until < self.effective_from
+        ):
+            raise ValueError("effective_until não pode ser anterior a effective_from")
+        return self
 
 
 class FixedTransactionUpdate(BaseModel):
@@ -230,8 +277,25 @@ class FixedTransactionUpdate(BaseModel):
     amount: float | None = None
     category: str | None = None
     date: str | None = None
+    effective_until: DateType | None = None
+    scope: FixedTransactionScope | None = None
+    month: int | None = None
+    year: int | None = None
+
+    @field_validator("month")
+    @classmethod
+    def validate_month_range(cls, value: int | None) -> int | None:
+        if value is not None and (value < 1 or value > 12):
+            raise ValueError("month deve estar entre 1 e 12")
+        return value
 
     @model_validator(mode="before")
     @classmethod
     def unwrap_fixed(cls, data: Any) -> Any:
-        return unwrap_key(data, "fixed_transaction")
+        unwrapped = unwrap_key(data, "fixed_transaction")
+        if isinstance(unwrapped, dict) and "effective_until" in unwrapped:
+            return {
+                **unwrapped,
+                "effective_until": parse_month_start(unwrapped["effective_until"]),
+            }
+        return unwrapped

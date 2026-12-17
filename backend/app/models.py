@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date as DateType, datetime
 from decimal import Decimal
 
 from pydantic import NaiveDatetime
@@ -86,5 +86,8 @@ class FixedTransaction(SQLModel, table=True):
     description: str | None = None
     amount: float | None = 0.0
     date: str | None = None
+    series_id: str | None = Field(default=None, index=True)
+    effective_from: DateType | None = Field(default=None, index=True)
+    effective_until: DateType | None = Field(default=None, index=True)
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)

@@ -109,7 +109,11 @@ describe("Requests, Coordinator and Category Helpers", () => {
       expect(await getFixedTransactionsAmount(config, 12, 2026)).toBeUndefined();
 
       axios.get.mockResolvedValueOnce({ data: [{ id: 10, description: "Aluguel" }] });
-      expect(await getFixedTransactions(config)).toEqual([{ id: 10, description: "Aluguel" }]);
+      expect(await getFixedTransactions(config, 12, 2026)).toEqual([{ id: 10, description: "Aluguel" }]);
+      expect(axios.get).toHaveBeenLastCalledWith(
+        expect.stringContaining("/fixed_transactions?month=12&year=2026"),
+        config
+      );
 
       axios.get.mockRejectedValueOnce({ response: { status: 500 } });
       expect(await getFixedTransactions(config)).toBeUndefined();
@@ -128,6 +132,19 @@ describe("Requests, Coordinator and Category Helpers", () => {
 
       axios.delete.mockResolvedValueOnce({ data: "" });
       expect(await deleteFixedTransaction(config, 11)).toBe("");
+
+      axios.delete.mockResolvedValueOnce({ data: "" });
+      expect(
+        await deleteFixedTransaction(config, 11, {
+          scope: "from_this_month",
+          month: 12,
+          year: 2026,
+        })
+      ).toBe("");
+      expect(axios.delete).toHaveBeenLastCalledWith(
+        expect.stringContaining("/fixed_transactions/11?scope=from_this_month&month=12&year=2026"),
+        config
+      );
 
       axios.delete.mockRejectedValueOnce({ response: { status: 404 } });
       await expect(deleteFixedTransaction(config, 11)).rejects.toBeDefined();

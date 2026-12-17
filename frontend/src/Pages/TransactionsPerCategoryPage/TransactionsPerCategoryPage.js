@@ -12,6 +12,7 @@ import { Loading } from "../../Components/Loading/Loading";
 import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
 import { AddTransactionPopUp } from "../../Components/PopUps/AddTransactionPopUp/AddTransactionPopUp";
 import { TransactionInfoPopUp } from "../../Components/PopUps/TransactionInfoPopUp/TransactionInfoPopUp";
+import { FixedDeleteScopePopUp } from "../../Components/PopUps/FixedDeleteScopePopUp/FixedDeleteScopePopUp";
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
 import categories from "../../Assets/categories.json";
 import { getStoredToken } from "../../utils/tokenStorage";
@@ -61,6 +62,9 @@ export const TransactionsPerCategoryPage = () => {
   const [updatePage, setUpdatePage] = useState(false);
   const [showAddTransactionPopUp, setShowAddTransactionPopUp] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState(null);
+  const [deletingFixedTransaction, setDeletingFixedTransaction] = useState(null);
+  const [isDeletingFixed, setIsDeletingFixed] = useState(false);
+  const [deleteFixedError, setDeleteFixedError] = useState("");
 
   const queryParams = new URLSearchParams(location.search);
   const month = queryParams.get("month") || `${new Date().getMonth() + 1}`;
@@ -90,7 +94,7 @@ export const TransactionsPerCategoryPage = () => {
 
       let response = [];
       if (isFixedCategory) {
-        response = await getFixedTransactions(config);
+        response = await getFixedTransactions(config, Number(month), Number(year));
       } else {
         response = await getTransactionsPerCategory(
           config,
@@ -149,6 +153,18 @@ export const TransactionsPerCategoryPage = () => {
   };
 
   const handleDeleteItem = async (transaction) => {
+    const isFixed =
+      isFixedCategory ||
+      Boolean(transaction.is_a_fixed_transaction) ||
+      Boolean(transaction.series_id) ||
+      Boolean(transaction.effective_from);
+
+    if (isFixed) {
+      setDeleteFixedError("");
+      setDeletingFixedTransaction(transaction);
+      return;
+    }
+
     const confirmDelete = window.confirm("Deseja realmente excluir esta transação?");
     if (!confirmDelete) return;
 
@@ -159,15 +175,35 @@ export const TransactionsPerCategoryPage = () => {
         },
       };
 
-      if (isFixedCategory || transaction.is_a_fixed_transaction) {
-        await deleteFixedTransaction(config, transaction.id);
-      } else {
-        await deleteTransaction(config, transaction.id);
-      }
-
+      await deleteTransaction(config, transaction.id);
       setUpdatePage((prev) => !prev);
     } catch (error) {
       alert("Erro ao excluir transação.");
+    }
+  };
+
+  const handleConfirmFixedDelete = async (scope) => {
+    if (!deletingFixedTransaction) return;
+    setIsDeletingFixed(true);
+    setDeleteFixedError("");
+
+    try {
+      const config = {
+        headers: {
+          Authorization: token,
+        },
+      };
+      await deleteFixedTransaction(config, deletingFixedTransaction.id, {
+        scope,
+        month: Number(month),
+        year: Number(year),
+      });
+      setIsDeletingFixed(false);
+      setDeletingFixedTransaction(null);
+      setUpdatePage((prev) => !prev);
+    } catch (error) {
+      setIsDeletingFixed(false);
+      setDeleteFixedError("Erro ao excluir custo fixo.");
     }
   };
 
@@ -260,6 +296,8 @@ export const TransactionsPerCategoryPage = () => {
             showAddTransactionPopUp={showAddTransactionPopUp}
             setShowAddTransactionPopUp={setShowAddTransactionPopUp}
             token={token}
+            defaultMonth={Number(month)}
+            defaultYear={Number(year)}
           />
 
           {/* Edit Modal */}
@@ -269,8 +307,25 @@ export const TransactionsPerCategoryPage = () => {
               showTransactionInfoPopUp={!!editingTransaction}
               setShowTransactionInfoPopUp={() => setEditingTransaction(null)}
               setUpdatePage={setUpdatePage}
+              month={Number(month)}
+              year={Number(year)}
             />
           )}
+
+          {/* Scoped Fixed Delete Modal */}
+          <FixedDeleteScopePopUp
+            show={!!deletingFixedTransaction}
+            transaction={deletingFixedTransaction}
+            month={Number(month)}
+            year={Number(year)}
+            onClose={() => {
+              setDeletingFixedTransaction(null);
+              setDeleteFixedError("");
+            }}
+            onConfirm={handleConfirmFixedDelete}
+            isLoading={isDeletingFixed}
+            errorMessage={deleteFixedError}
+          />
         </StyledTransactionsPerCategoryPage>
       )}
     </>
