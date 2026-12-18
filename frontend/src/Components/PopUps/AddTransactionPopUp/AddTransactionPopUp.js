@@ -15,6 +15,7 @@ import {
 } from "../../../Requests/transactionsRequests.js";
 import { SpecialCheckBox } from "../../SpecialCheckBox/SpecialCheckBox.js";
 import { Loading } from "../../Loading/Loading.js";
+import { MonthYearPicker } from "../../MonthYearPicker/MonthYearPicker.js";
 import { RootPopUp } from "../RootPopUp/RootPopUp.js";
 import { parseBrlAmount } from "../../../utils/currency.js";
 import styled from "styled-components";
@@ -288,15 +289,23 @@ export const AddTransactionPopUp = ({
 
           {state.is_a_fixed_transaction && (
             <FormRow>
-              <StyledLabel htmlFor="effective_until">Repetir até (opcional)</StyledLabel>
-              <StyledInput
-                id="effective_until"
-                type="month"
-                name="effective_until"
+              <StyledLabel htmlFor="effective-until-month">
+                Repetir até (opcional)
+              </StyledLabel>
+              <MonthYearPicker
+                idPrefix="effective-until"
                 value={state.effective_until}
-                onChange={handleChange}
+                onChange={(nextVal) =>
+                  setState((prev) => ({ ...prev, effective_until: nextVal }))
+                }
+                defaultYear={
+                  Number(state.date?.slice(0, 4)) || new Date().getFullYear()
+                }
+                defaultMonth={
+                  Number(state.date?.slice(5, 7)) || new Date().getMonth() + 1
+                }
               />
-              <FieldHint>Deixe vazio para repetir continuamente</FieldHint>
+              <FieldHint>Deixe em "Sem término" para repetir continuamente</FieldHint>
             </FormRow>
           )}
 

@@ -17,6 +17,7 @@ import {
   deleteFixedTransaction,
 } from "../../../Requests/transactionsRequests.js";
 import { Loading } from "../../Loading/Loading.js";
+import { MonthYearPicker } from "../../MonthYearPicker/MonthYearPicker.js";
 import { useLocation } from "react-router-dom";
 import { RootPopUp } from "../RootPopUp/RootPopUp.js";
 import { parseBrlAmount } from "../../../utils/currency.js";
@@ -34,6 +35,12 @@ const ErrorText = styled.p`
   border-radius: 0;
   border: 2px solid var(--border-beige);
   box-shadow: 3px 3px 0px var(--pixel-ink);
+`;
+
+const FieldHint = styled.span`
+  font-family: var(--font-pixel-mono);
+  font-size: 0.72rem;
+  color: var(--text-tertiary, #D6BC8B);
 `;
 
 const getTransactionFormState = (transaction) => ({
@@ -293,16 +300,21 @@ export const TransactionInfoPopUp = ({
 
               {scope !== "this_month" && (
                 <FormRow>
-                  <StyledLabel htmlFor="edit-effective-until">
+                  <StyledLabel htmlFor="edit-effective-until-month">
                     Repetir até (opcional)
                   </StyledLabel>
-                  <StyledInput
-                    id="edit-effective-until"
-                    type="month"
-                    name="effective_until"
+                  <MonthYearPicker
+                    idPrefix="edit-effective-until"
                     value={state.effective_until}
-                    onChange={handleChange}
+                    onChange={(nextVal) =>
+                      setState((prev) => ({ ...prev, effective_until: nextVal }))
+                    }
+                    defaultYear={targetPeriod.year}
+                    defaultMonth={targetPeriod.month}
                   />
+                  <FieldHint>
+                    Deixe em "Sem término" para repetir continuamente
+                  </FieldHint>
                 </FormRow>
               )}
             </>

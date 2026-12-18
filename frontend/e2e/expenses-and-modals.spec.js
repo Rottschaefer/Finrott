@@ -3,6 +3,7 @@ import { setupMockApi } from "./helpers/mockApi.js";
 import {
   assertDateInputWidthParity,
   assertInputsAntiZoom,
+  assertNoOverlap,
   assertZeroOverflowAtViewports,
   prepareForSnapshot,
 } from "./helpers/layoutAssertions.js";
@@ -61,6 +62,28 @@ test.describe("Expenses, Category Details, and Modals", () => {
     });
 
     await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+
+    const backButton = page.locator('div > button:has-text("Despesas")').first();
+    const bottomNav = page.locator("nav").first();
+    const addButton = page.getByRole("button", { name: "Adicionar Gasto" });
+    const originalViewport = page.viewportSize();
+    try {
+      for (const vp of [
+        { width: 414, height: 896 },
+        { width: 768, height: 800 },
+        { width: 900, height: 800 },
+        { width: 1280, height: 800 },
+      ]) {
+        await page.setViewportSize(vp);
+        await assertNoOverlap(page, backButton, bottomNav);
+        await assertNoOverlap(page, addButton, bottomNav);
+        await assertNoOverlap(page, backButton, addButton);
+      }
+    } finally {
+      if (originalViewport) {
+        await page.setViewportSize(originalViewport);
+      }
+    }
   });
 
   test("Fixed costs category page renders without horizontal overflow", async ({
@@ -255,6 +278,8 @@ test.describe("Expenses, Category Details, and Modals", () => {
     await page.locator("#amount").fill("200,00");
     await page.locator("#date").fill("2026-12-05");
     await page.getByRole("switch").click();
+    await expect(page.locator("#effective-until-month")).toBeVisible();
+    await expect(page.locator("#effective-until-year")).toBeVisible();
     await assertInputsAntiZoom(page);
     await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
 

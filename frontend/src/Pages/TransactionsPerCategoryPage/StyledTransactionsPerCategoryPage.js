@@ -9,7 +9,7 @@ export const StyledTransactionsPerCategoryPage = styled.div`
   transition: opacity 0.4s ease;
 
   @media (min-width: 768px) {
-    padding: 2.5rem 2rem 8rem;
+    padding: 2.5rem 2rem 9.5rem;
   }
 `;
 
@@ -61,8 +61,12 @@ export const BackButton = styled.button`
   box-shadow: 4px 4px 0px #22050C;
   transition: transform 0.1s, box-shadow 0.1s, background 0.1s;
 
+  @media (max-width: 1023px) {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+    left: 1rem;
+  }
+
   @media (max-width: 640px) {
-    bottom: 5.25rem;
     left: 0.9rem;
     padding: 0.65rem 0.75rem;
     font-size: 0.68rem;
