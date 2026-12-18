@@ -176,15 +176,28 @@ describe("CRUD Modals and PopUps", () => {
       fireEvent.change(screen.getByLabelText(/valor/i), { target: { value: "300" } });
       fireEvent.click(screen.getByRole("switch"));
 
-      const endMonthInput = screen.getByLabelText(/repetir até/i);
-      fireEvent.change(endMonthInput, { target: { value: "2026-12" } });
+      const endMonthSelect = screen.getByLabelText(/repetir até/i);
+      const endYearSelect = screen.getByLabelText(/ano de término/i);
+      expect(endMonthSelect.tagName).toBe("SELECT");
+      expect(endYearSelect.tagName).toBe("SELECT");
+
+      // Selecting month auto-selects default year (2027); changing year to 2026 triggers range error
+      fireEvent.change(endMonthSelect, { target: { value: "12" } });
+      expect(endYearSelect.value).toBe("2027");
+      fireEvent.change(endYearSelect, { target: { value: "2026" } });
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
       expect(
         await screen.findByText(/mês de término não pode ser anterior/i)
       ).toBeInTheDocument();
       expect(txRequests.addFixedTransaction).not.toHaveBeenCalled();
 
-      fireEvent.change(endMonthInput, { target: { value: "2027-06" } });
+      // Clearing via "Sem término" clears year too, then pick Junho / 2027
+      fireEvent.change(endMonthSelect, { target: { value: "" } });
+      expect(endYearSelect.value).toBe("");
+      fireEvent.change(endYearSelect, { target: { value: "2027" } });
+      expect(endMonthSelect.value).toBe("01");
+      fireEvent.change(endMonthSelect, { target: { value: "06" } });
+
       fireEvent.click(screen.getByRole("button", { name: /\+ adicionar transação/i }));
       await waitFor(() => {
         expect(txRequests.addFixedTransaction).toHaveBeenCalledWith(
@@ -416,7 +429,12 @@ describe("CRUD Modals and PopUps", () => {
       render(
         <MemoryRouter initialEntries={["/expenses/custos-fixos"]}>
           <TransactionInfoPopUp
-            transaction={{ ...sampleTx, id: 88, is_a_fixed_transaction: true }}
+            transaction={{
+              ...sampleTx,
+              id: 88,
+              is_a_fixed_transaction: true,
+              effective_until: "2027-08-01",
+            }}
             showTransactionInfoPopUp={true}
             setShowTransactionInfoPopUp={vi.fn()}
             setUpdatePage={vi.fn()}
@@ -428,6 +446,14 @@ describe("CRUD Modals and PopUps", () => {
 
       const scopeSelect = screen.getByLabelText(/aplicar alteração em/i);
       expect(scopeSelect.value).toBe("from_this_month");
+      const editEndMonthSelect = screen.getByLabelText(/repetir até/i);
+      const editEndYearSelect = screen.getByLabelText(/ano de término/i);
+      expect(editEndMonthSelect.value).toBe("08");
+      expect(editEndYearSelect.value).toBe("2027");
+
+      // Clearing via empty year resets both selects
+      fireEvent.change(editEndYearSelect, { target: { value: "" } });
+      expect(editEndMonthSelect.value).toBe("");
 
       fireEvent.click(screen.getByRole("button", { name: /salvar alterações/i }));
       expect(await screen.findByText(/erro ao atualizar transação/i)).toBeInTheDocument();

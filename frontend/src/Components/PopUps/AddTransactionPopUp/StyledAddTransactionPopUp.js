@@ -85,8 +85,7 @@ export const StyledInput = styled.input`
   color-scheme: dark;
   transition: border-color 0.1s ease, background 0.1s ease;
 
-  &[type="date"],
-  &[type="month"] {
+  &[type="date"] {
     min-height: 42px;
     line-height: 1.2;
     text-align: left;
@@ -109,21 +108,35 @@ export const StyledSelect = styled.select`
   min-width: 0;
   max-width: 100%;
   height: 42px;
-  background: var(--bg-surface, #380916);
+  line-height: 38px;
+  vertical-align: middle;
+  overflow: hidden;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-color: var(--bg-surface, #380916);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23EAD7B3' d='M0 0h12L6 8z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 10px 7px;
   border: 2px solid var(--border-beige, #EAD7B3);
   outline: 2px solid var(--pixel-ink, #22050C);
   border-radius: 0px !important;
   box-shadow: inset 2px 2px 0px rgba(0, 0, 0, 0.45);
-  padding: 0 0.85rem;
+  padding: 0 2.1rem 0 0.85rem;
   color: var(--text-primary, #F4E6C8);
   font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
   font-size: 1rem;
   cursor: pointer;
-  transition: border-color 0.1s ease, background 0.1s ease;
+  transition: border-color 0.1s ease, background-color 0.1s ease;
+
+  &::picker-icon {
+    display: none;
+  }
 
   &:focus {
     border-color: var(--border-gold, #E5C07B);
-    background: #4C0D1F;
+    background-color: #4C0D1F;
     box-shadow: 2px 2px 0px var(--pixel-ink, #22050C);
   }
 

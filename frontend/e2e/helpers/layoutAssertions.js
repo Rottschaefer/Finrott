@@ -117,6 +117,31 @@ export async function assertZeroOverflowAtViewports(
   }
 }
 
+export async function assertNoOverlap(page, targetA, targetB) {
+  const locA = (typeof targetA === 'string' ? page.locator(targetA) : targetA).first();
+  const locB = (typeof targetB === 'string' ? page.locator(targetB) : targetB).first();
+
+  await expect(locA).toBeVisible();
+  await expect(locB).toBeVisible();
+
+  const boxA = await locA.boundingBox();
+  const boxB = await locB.boundingBox();
+
+  expect(boxA, 'Missing boundingBox for targetA').not.toBeNull();
+  expect(boxB, 'Missing boundingBox for targetB').not.toBeNull();
+
+  const separated =
+    boxA.x + boxA.width <= boxB.x + 1 ||
+    boxB.x + boxB.width <= boxA.x + 1 ||
+    boxA.y + boxA.height <= boxB.y + 1 ||
+    boxB.y + boxB.height <= boxA.y + 1;
+
+  expect(
+    separated,
+    `Expected elements not to overlap: boxA=${JSON.stringify(boxA)} vs boxB=${JSON.stringify(boxB)}`
+  ).toBe(true);
+}
+
 export async function prepareForSnapshot(page) {
   await page.evaluate(async () => {
     if (document.fonts && document.fonts.ready) {
