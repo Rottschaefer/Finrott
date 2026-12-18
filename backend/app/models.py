@@ -2,7 +2,7 @@ from datetime import UTC, date as DateType, datetime
 from decimal import Decimal
 
 from pydantic import NaiveDatetime
-from sqlalchemy import Column, Numeric, Text
+from sqlalchemy import Column, Numeric, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -42,12 +42,50 @@ class Account(SQLModel, table=True):
     """Tabela `accounts` — `user_id` é INTEGER no schema atual do PostgreSQL."""
 
     __tablename__ = "accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "pluggy_account_id", name="uq_accounts_user_pluggy_account"),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(index=True)
     bank_name: str | None = None
     balance: float | None = 0.0
     bank_id: int | None = None
+    pluggy_account_id: str | None = Field(default=None, index=True)
+    pluggy_item_id: str | None = Field(default=None, index=True)
+    last_synced_at: NaiveDatetime | None = None
+    created_at: NaiveDatetime = Field(default_factory=utc_now)
+    updated_at: NaiveDatetime = Field(default_factory=utc_now)
+
+
+class UserFeatureFlag(SQLModel, table=True):
+    """Tabela `user_feature_flags` — flags de funcionalidades habilitadas por usuário."""
+
+    __tablename__ = "user_feature_flags"
+
+    user_id: int = Field(primary_key=True, index=True)
+    flag_key: str = Field(primary_key=True)
+    enabled: bool = Field(default=False)
+    created_at: NaiveDatetime = Field(default_factory=utc_now)
+    updated_at: NaiveDatetime = Field(default_factory=utc_now)
+
+
+class PluggyItem(SQLModel, table=True):
+    """Tabela `pluggy_items` — conexões Pluggy (Item IDs) vinculadas a cada usuário."""
+
+    __tablename__ = "pluggy_items"
+    __table_args__ = (
+        UniqueConstraint("user_id", "pluggy_item_id", name="uq_pluggy_items_user_item"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True)
+    pluggy_item_id: str = Field(index=True)
+    connector_id: int | None = None
+    connector_name: str | None = None
+    last_synced_at: NaiveDatetime | None = None
+    last_sync_status: str | None = None
+    last_sync_error: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)
 

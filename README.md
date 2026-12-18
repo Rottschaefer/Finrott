@@ -6,6 +6,7 @@ Finrott is a personal finance and expense tracking web application built as a fu
 
 - **Web Application (Vercel):** https://finrott.vercel.app
 - **Application Requirements & Product Roadmap:** [REQUIREMENTS.md](./REQUIREMENTS.md)
+- **Architecture Decision Records (ADRs):** [docs/adr/](./docs/adr/README.md)
 
 ---
 
@@ -281,6 +282,11 @@ npm test
 | `JWT_EXPIRATION_DAYS` | No | Validity window (in days) for issued JWT tokens (defaults to `30`) |
 | `CORS_ORIGINS` | No | Comma-separated list of allowed frontend CORS origins |
 | `AUTO_CREATE_TABLES` | No | Runs non-destructive `SQLModel.metadata.create_all` on startup in local development |
+| `PLUGGY_CLIENT_ID` | No | Optional Pluggy application Client ID (leaving blank disables outbound Pluggy sync) |
+| `PLUGGY_CLIENT_SECRET` | No | Optional Pluggy application Client Secret |
+| `PLUGGY_API_BASE_URL` | No | Pluggy API base URL (defaults to `https://api.pluggy.ai`) |
+| `PLUGGY_SYNC_TTL_SECONDS` | No | Auto-sync cache window in seconds for `GET /accounts` (defaults to `3600`) |
+| `PLUGGY_TIMEOUT_SECONDS` | No | Upstream HTTP timeout in seconds for Pluggy requests (defaults to `8.0`) |
 | `APP_BASE` | Heroku only | Set to `backend` so `heroku-buildpack-monorepo` deploys `backend/` as the app root |
 
 ### Frontend (`frontend/.env` / Vercel Environment Variables)
