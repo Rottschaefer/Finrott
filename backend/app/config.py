@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_SIGNUP_MAX_REQUESTS: int = Field(default=5, ge=0)
     RATE_LIMIT_GENERAL_MAX_REQUESTS: int = Field(default=120, ge=0)
     RATE_LIMIT_ROUTE_LIMITS: str = ""
+    PLUGGY_CLIENT_ID: str = ""
+    PLUGGY_CLIENT_SECRET: str = ""
+    PLUGGY_API_BASE_URL: str = "https://api.pluggy.ai"
+    PLUGGY_SYNC_TTL_SECONDS: int = Field(default=3600, ge=0)
+    PLUGGY_TIMEOUT_SECONDS: float = Field(default=8.0, gt=0)
 
     @field_validator("RATE_LIMIT_ROUTE_LIMITS")
     @classmethod
@@ -108,6 +113,11 @@ class Settings(BaseSettings):
         if self.CORS_ORIGINS.strip() == "*":
             return ["*"]
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def pluggy_configured(self) -> bool:
+        """Indica se as credenciais da Pluggy estão configuradas no ambiente."""
+        return bool(self.PLUGGY_CLIENT_ID.strip() and self.PLUGGY_CLIENT_SECRET.strip())
 
 
 settings = Settings()

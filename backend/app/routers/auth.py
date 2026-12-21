@@ -1,11 +1,16 @@
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Security, status
 from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.database import get_session
 from app.models import User
 from app.schemas import AuthResponse, LoginRequest
-from app.security import encode_token, resolve_user_from_header, verify_password
+from app.security import (
+    authorization_header_scheme,
+    encode_token,
+    resolve_user_from_header,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -14,7 +19,7 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 @router.post("/login/", response_model=AuthResponse, status_code=status.HTTP_202_ACCEPTED, include_in_schema=False)
 def login(
     payload: LoginRequest | None = Body(default=None),
-    authorization: str | None = Header(default=None, alias="Authorization"),
+    authorization: str | None = Security(authorization_header_scheme),
     session: Session = Depends(get_session),
 ) -> AuthResponse:
     """

@@ -1,10 +1,25 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlmodel import Session, select
 
 from app.database import get_session
-from app.models import Account, Bank, User, utc_now
-from app.schemas import AccountCreate, AccountResponse, AccountUpdate
+from app.feature_flags import FeatureFlag, require_feature
+from app.models import Account, Bank, PluggyItem, User, utc_now
+from app.schemas import (
+    AccountCreate,
+    AccountResponse,
+    AccountsSyncResponse,
+    AccountUpdate,
+    PluggyConnectionCreate,
+    PluggyConnectionResponse,
+    PluggySyncErrorItem,
+)
 from app.security import get_current_user
+from app.services.pluggy_client import PluggyClient, PluggyError, get_pluggy_client
+from app.services.pluggy_sync import (
+    sync_pluggy_item,
+    sync_user_accounts,
+    sync_user_accounts_if_needed,
+)
 
 router = APIRouter(prefix="/accounts", tags=["Accounts"])
 
@@ -21,9 +36,37 @@ def build_account_response(account: Account, bank: Bank | None) -> AccountRespon
         primary_color=bank.primary_color if bank else None,
         institution_url=bank.institution_url if bank else None,
         institution_image_url=bank.institution_image_url if bank else None,
+        pluggy_account_id=account.pluggy_account_id,
+        pluggy_item_id=account.pluggy_item_id,
+        last_synced_at=account.last_synced_at,
         created_at=account.created_at,
         updated_at=account.updated_at,
     )
+
+
+def build_connection_response(item: PluggyItem) -> PluggyConnectionResponse:
+    """Converte PluggyItem em PluggyConnectionResponse."""
+    return PluggyConnectionResponse(
+        id=item.id,
+        pluggy_item_id=item.pluggy_item_id,
+        connector_id=item.connector_id,
+        connector_name=item.connector_name,
+        last_synced_at=item.last_synced_at,
+        last_sync_status=item.last_sync_status,
+        last_sync_error=item.last_sync_error,
+        created_at=item.created_at,
+        updated_at=item.updated_at,
+    )
+
+
+def list_user_account_responses(session: Session, user_id: int) -> list[AccountResponse]:
+    statement = (
+        select(Account, Bank)
+        .outerjoin(Bank, Account.bank_id == Bank.id)
+        .where(Account.user_id == user_id)
+    )
+    rows = session.exec(statement).all()
+    return [build_account_response(account, bank) for account, bank in rows]
 
 
 def resolve_or_create_bank(
@@ -78,14 +121,154 @@ def get_owned_account(session: Session, account_id: int, user_id: int) -> Accoun
 def list_accounts(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
+    pluggy_client: PluggyClient | None = Depends(get_pluggy_client),
 ) -> list[AccountResponse]:
-    statement = (
-        select(Account, Bank)
-        .outerjoin(Bank, Account.bank_id == Bank.id)
-        .where(Account.user_id == current_user.id)
+    sync_user_accounts_if_needed(session, current_user, pluggy_client)
+    return list_user_account_responses(session, current_user.id)
+
+
+@router.post("/sync", response_model=AccountsSyncResponse)
+@router.post("/sync/", response_model=AccountsSyncResponse, include_in_schema=False)
+def sync_accounts(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(require_feature(FeatureFlag.PLUGGY_SYNC)),
+    pluggy_client: PluggyClient | None = Depends(get_pluggy_client),
+) -> AccountsSyncResponse:
+    """Força sincronização imediata dos saldos BANK via Pluggy para o usuário."""
+    if pluggy_client is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Pluggy integration is not configured on the server",
+        )
+    summary = sync_user_accounts(session, current_user.id, pluggy_client, only_if_stale=False)
+    accounts = list_user_account_responses(session, current_user.id)
+    return AccountsSyncResponse(
+        synced_items=summary["synced_items"],
+        synced_accounts=summary["synced_accounts"],
+        errors=[PluggySyncErrorItem(**err) for err in summary["errors"]],
+        accounts=accounts,
     )
-    rows = session.exec(statement).all()
-    return [build_account_response(account, bank) for account, bank in rows]
+
+
+@router.get("/connections", response_model=list[PluggyConnectionResponse])
+@router.get("/connections/", response_model=list[PluggyConnectionResponse], include_in_schema=False)
+def list_connections(
+    session: Session = Depends(get_session),
+    current_user: User = Depends(require_feature(FeatureFlag.PLUGGY_SYNC)),
+) -> list[PluggyConnectionResponse]:
+    items = session.exec(
+        select(PluggyItem)
+        .where(PluggyItem.user_id == current_user.id)
+        .order_by(PluggyItem.id)
+    ).all()
+    return [build_connection_response(item) for item in items]
+
+
+@router.post("/connections", response_model=PluggyConnectionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/connections/",
+    response_model=PluggyConnectionResponse,
+    status_code=status.HTTP_201_CREATED,
+    include_in_schema=False,
+)
+def create_connection(
+    payload: PluggyConnectionCreate,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(require_feature(FeatureFlag.PLUGGY_SYNC)),
+    pluggy_client: PluggyClient | None = Depends(get_pluggy_client),
+) -> PluggyConnectionResponse:
+    existing = session.exec(
+        select(PluggyItem).where(
+            PluggyItem.user_id == current_user.id,
+            PluggyItem.pluggy_item_id == payload.pluggy_item_id,
+        )
+    ).first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Pluggy connection already registered for this user",
+        )
+
+    if pluggy_client is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Pluggy integration is not configured on the server",
+        )
+
+    try:
+        item_payload = pluggy_client.get_item(payload.pluggy_item_id)
+    except PluggyError as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Pluggy item not found",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    now = utc_now()
+    conn = PluggyItem(
+        user_id=current_user.id,
+        pluggy_item_id=payload.pluggy_item_id,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(conn)
+    session.flush()
+
+    try:
+        sync_pluggy_item(session, conn, pluggy_client, item_payload=item_payload)
+    except PluggyError as exc:
+        session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    return build_connection_response(conn)
+
+
+@router.delete("/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_connection(
+    connection_id: int,
+    delete_accounts: bool = Query(default=False),
+    session: Session = Depends(get_session),
+    current_user: User = Depends(require_feature(FeatureFlag.PLUGGY_SYNC)),
+) -> Response:
+    conn = session.exec(
+        select(PluggyItem).where(
+            PluggyItem.id == connection_id,
+            PluggyItem.user_id == current_user.id,
+        )
+    ).first()
+    if conn is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Connection not found",
+        )
+
+    linked_accounts = session.exec(
+        select(Account).where(
+            Account.user_id == current_user.id,
+            Account.pluggy_item_id == conn.pluggy_item_id,
+        )
+    ).all()
+
+    now = utc_now()
+    for account in linked_accounts:
+        if delete_accounts:
+            session.delete(account)
+        else:
+            account.pluggy_item_id = None
+            account.pluggy_account_id = None
+            account.updated_at = now
+            session.add(account)
+
+    session.delete(conn)
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{account_id}", response_model=AccountResponse)

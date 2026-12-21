@@ -127,8 +127,52 @@ class AccountResponse(BaseModel):
     primary_color: str | None = None
     institution_url: str | None = None
     institution_image_url: str | None = None
+    pluggy_account_id: str | None = None
+    pluggy_item_id: str | None = None
+    last_synced_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class PluggyConnectionCreate(BaseModel):
+    pluggy_item_id: str = Field(min_length=1)
+
+    @field_validator("pluggy_item_id")
+    @classmethod
+    def strip_item_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("pluggy_item_id não pode ser vazio")
+        return cleaned
+
+    @model_validator(mode="before")
+    @classmethod
+    def unwrap_connection(cls, data: Any) -> Any:
+        return unwrap_key(data, "connection")
+
+
+class PluggyConnectionResponse(BaseModel):
+    id: int
+    pluggy_item_id: str
+    connector_id: int | None = None
+    connector_name: str | None = None
+    last_synced_at: datetime | None = None
+    last_sync_status: str | None = None
+    last_sync_error: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PluggySyncErrorItem(BaseModel):
+    pluggy_item_id: str
+    error: str
+
+
+class AccountsSyncResponse(BaseModel):
+    synced_items: int
+    synced_accounts: int
+    errors: list[PluggySyncErrorItem]
+    accounts: list[AccountResponse]
 
 
 # ==========================================

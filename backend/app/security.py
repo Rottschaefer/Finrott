@@ -3,7 +3,8 @@ import json
 import warnings
 
 import bcrypt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, HTTPException, Security, status
+from fastapi.security import APIKeyHeader
 import jwt
 from jwt.api_jws import PyJWS
 from jwt.exceptions import DecodeError, InvalidTokenError
@@ -14,6 +15,13 @@ from app.database import get_session
 from app.models import User
 
 ALGORITHM = "HS256"
+
+authorization_header_scheme = APIKeyHeader(
+    name="Authorization",
+    scheme_name="Authorization",
+    description="JWT token returned by POST /auth/login (accepts raw `<token>` or `Bearer <token>`).",
+    auto_error=False,
+)
 
 
 def hash_password(password: str) -> str:
@@ -106,7 +114,7 @@ def resolve_user_from_header(
 
 
 def get_current_user(
-    authorization: str | None = Header(default=None, alias="Authorization"),
+    authorization: str | None = Security(authorization_header_scheme),
     session: Session = Depends(get_session),
 ) -> User:
     """Dependência FastAPI equivalente ao `before_action :authorized` do Rails."""
