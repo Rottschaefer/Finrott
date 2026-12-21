@@ -127,3 +127,22 @@ def test_cors_allows_only_configured_origins(client: TestClient) -> None:
 
     disallowed = client.get("/up", headers={"Origin": "https://evil.example.com"})
     assert "access-control-allow-origin" not in disallowed.headers
+
+
+def test_openapi_declares_authorization_security_scheme(client: TestClient) -> None:
+    res = client.get("/openapi.json")
+    assert res.status_code == 200
+    spec = res.json()
+
+    scheme = spec["components"]["securitySchemes"]["Authorization"]
+    assert scheme["type"] == "apiKey"
+    assert scheme["in"] == "header"
+    assert scheme["name"] == "Authorization"
+
+    me_get = spec["paths"]["/users/me"]["get"]
+    assert me_get["security"] == [{"Authorization": []}]
+    me_params = me_get.get("parameters", [])
+    assert not any(p.get("name") == "Authorization" and p.get("in") == "header" for p in me_params)
+
+    conn_post = spec["paths"]["/accounts/connections"]["post"]
+    assert conn_post["security"] == [{"Authorization": []}]

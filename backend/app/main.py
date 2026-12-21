@@ -8,18 +8,33 @@ from app.config import Settings, settings
 from app.database import init_db
 from app.rate_limit import InMemoryRateLimitStore, RateLimitMiddleware, RateLimitStore
 from app.routers import accounts, auth, banks, fixed_transactions, transactions, users
+from app.services.pluggy_client import PluggyClient, build_pluggy_client
 
 
 def create_app(
     app_settings: Settings = settings,
     rate_limit_store: RateLimitStore | None = None,
+    pluggy_client: PluggyClient | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         print("Initializing Finrott backend...")
         if app_settings.AUTO_CREATE_TABLES:
             init_db()
-        yield
+
+        managed_pluggy_client: PluggyClient | None = None
+        if pluggy_client is None:
+            managed_pluggy_client = build_pluggy_client(app_settings)
+            _app.state.pluggy_client = managed_pluggy_client
+        else:
+            _app.state.pluggy_client = pluggy_client
+
+        try:
+            yield
+        finally:
+            if managed_pluggy_client is not None:
+                managed_pluggy_client.close()
+                _app.state.pluggy_client = None
 
     application = FastAPI(
         title="Finrott API",
@@ -33,6 +48,7 @@ def create_app(
 
     store: RateLimitStore = rate_limit_store if rate_limit_store is not None else InMemoryRateLimitStore()
     application.state.rate_limit_store = store
+    application.state.pluggy_client = pluggy_client
 
     # Registrado antes do CORSMiddleware para que respostas 429 preservem headers CORS
     application.add_middleware(

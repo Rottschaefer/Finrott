@@ -10,20 +10,19 @@ import httpx
 import pytest
 from sqlmodel import Session, select
 
-from app.config import settings
+from app.config import Settings, settings
 from app.feature_flags import (
     FeatureFlag,
     is_feature_enabled,
     main as feature_flags_cli,
     set_feature_flag,
 )
-from app.main import app
+from app.main import app, create_app
 from app.models import Account, PluggyItem, User, utc_now
 from app.services.pluggy_client import (
     PluggyClient,
     PluggyError,
     PluggyNotConfiguredError,
-    clear_api_key_cache,
     get_pluggy_client,
 )
 from app.services.pluggy_sync import format_synced_account_name
@@ -37,11 +36,6 @@ def register_user(client: TestClient, email: str, name: str = "Tester") -> tuple
     assert res.status_code == 201
     data = res.json()
     return data["id"], data["token"]
-
-
-@pytest.fixture(autouse=True)
-def _clean_pluggy_key_cache() -> None:
-    clear_api_key_cache()
 
 
 # ==========================================
@@ -151,8 +145,69 @@ def test_pluggy_client_refreshes_token_on_401_and_handles_errors() -> None:
     assert exc_info.value.status_code == 500
 
     empty_client = PluggyClient("", "")
-    with pytest.raises(PluggyNotConfiguredError):
-        empty_client.get_item("item-1")
+    try:
+        with pytest.raises(PluggyNotConfiguredError):
+            empty_client.get_item("item-1")
+    finally:
+        empty_client.close()
+
+
+def test_pluggy_client_instances_are_isolated_and_lifespan_manages_lifecycle() -> None:
+    auth_calls_a = 0
+    auth_calls_b = 0
+
+    def handler_a(request: httpx.Request) -> httpx.Response:
+        nonlocal auth_calls_a
+        if request.url.path == "/auth":
+            auth_calls_a += 1
+            return httpx.Response(200, json={"apiKey": "key-a"})
+        assert request.headers.get("X-API-KEY") == "key-a"
+        return httpx.Response(200, json={"id": "item-1"})
+
+    def handler_b(request: httpx.Request) -> httpx.Response:
+        nonlocal auth_calls_b
+        if request.url.path == "/auth":
+            auth_calls_b += 1
+            return httpx.Response(200, json={"apiKey": "key-b"})
+        assert request.headers.get("X-API-KEY") == "key-b"
+        return httpx.Response(200, json={"id": "item-1"})
+
+    client_a = PluggyClient("same-id", "same-secret", http_client=httpx.Client(transport=httpx.MockTransport(handler_a)))
+    client_b = PluggyClient("same-id", "same-secret", http_client=httpx.Client(transport=httpx.MockTransport(handler_b)))
+
+    # Instâncias separadas não compartilham cache global de apiKey
+    client_a.get_item("item-1")
+    client_b.get_item("item-1")
+    assert auth_calls_a == 1
+    assert auth_calls_b == 1
+
+    # Sem credenciais: lifespan deixa app.state.pluggy_client = None
+    unconfigured_settings = Settings(
+        _env_file=None,
+        JWT_KEY="test-only-jwt-key-32-bytes-minimum-length",
+        AUTO_CREATE_TABLES=False,
+        PLUGGY_CLIENT_ID="",
+        PLUGGY_CLIENT_SECRET="",
+    )
+    unconfigured_app = create_app(app_settings=unconfigured_settings)
+    with TestClient(unconfigured_app):
+        assert unconfigured_app.state.pluggy_client is None
+
+    # Com credenciais: lifespan instancia no startup e fecha o pool HTTP no shutdown
+    configured_settings = Settings(
+        _env_file=None,
+        JWT_KEY="test-only-jwt-key-32-bytes-minimum-length",
+        AUTO_CREATE_TABLES=False,
+        PLUGGY_CLIENT_ID="cid",
+        PLUGGY_CLIENT_SECRET="secret",
+    )
+    configured_app = create_app(app_settings=configured_settings)
+    with TestClient(configured_app):
+        managed = configured_app.state.pluggy_client
+        assert isinstance(managed, PluggyClient)
+        assert managed._http_client.is_closed is False
+    assert managed._http_client.is_closed is True
+    assert configured_app.state.pluggy_client is None
 
 
 def test_format_synced_account_name_handles_proxy_and_dedup() -> None:

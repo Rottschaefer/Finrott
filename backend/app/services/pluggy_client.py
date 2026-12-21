@@ -2,14 +2,13 @@ from threading import Lock
 import time
 from typing import Any
 
+from fastapi import Request
 import httpx
 
-from app.config import settings
+from app.config import Settings, settings
 
 # Pluggy apiKey expires after 2 hours (7200s); cache for 1h45m (6300s).
 API_KEY_CACHE_TTL_SECONDS = 6300.0
-_API_KEY_CACHE: dict[tuple[str, str, str], tuple[str, float]] = {}
-_CACHE_LOCK = Lock()
 
 
 class PluggyError(Exception):
@@ -24,14 +23,8 @@ class PluggyNotConfiguredError(PluggyError):
     """Credenciais da Pluggy não configuradas no ambiente."""
 
 
-def clear_api_key_cache() -> None:
-    """Limpa o cache em memória de apiKeys (útil em testes)."""
-    with _CACHE_LOCK:
-        _API_KEY_CACHE.clear()
-
-
 class PluggyClient:
-    """Cliente HTTP síncrono mínimo para autenticação e leitura de contas na Pluggy."""
+    """Cliente HTTP síncrono gerenciado pelo lifespan da aplicação para falar com a Pluggy."""
 
     def __init__(
         self,
@@ -45,7 +38,19 @@ class PluggyClient:
         self.client_secret = client_secret.strip()
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
-        self._http_client = http_client
+
+        self._api_key: str | None = None
+        self._api_key_expires_at: float = 0.0
+        self._lock = Lock()
+        self._owns_http_client = http_client is None
+        self._http_client = (
+            http_client if http_client is not None else httpx.Client(timeout=self.timeout_seconds)
+        )
+
+    def close(self) -> None:
+        """Fecha o pool HTTP caso tenha sido criado por esta instância."""
+        if self._owns_http_client:
+            self._http_client.close()
 
     def _send(
         self,
@@ -58,23 +63,14 @@ class PluggyClient:
     ) -> httpx.Response:
         url = f"{self.base_url}{path}"
         try:
-            if self._http_client is not None:
-                return self._http_client.request(
-                    method,
-                    url,
-                    headers=headers,
-                    params=params,
-                    json=json_body,
-                    timeout=self.timeout_seconds,
-                )
-            with httpx.Client(timeout=self.timeout_seconds) as client:
-                return client.request(
-                    method,
-                    url,
-                    headers=headers,
-                    params=params,
-                    json=json_body,
-                )
+            return self._http_client.request(
+                method,
+                url,
+                headers=headers,
+                params=params,
+                json=json_body,
+                timeout=self.timeout_seconds,
+            )
         except httpx.TimeoutException as exc:
             raise PluggyError("Pluggy API request timed out") from exc
         except httpx.HTTPError as exc:
@@ -84,16 +80,11 @@ class PluggyClient:
         if not self.client_id or not self.client_secret:
             raise PluggyNotConfiguredError("Pluggy credentials are not configured")
 
-        cache_key = (self.base_url, self.client_id, self.client_secret)
-        now = time.monotonic()
-
         if not force_refresh:
-            with _CACHE_LOCK:
-                cached = _API_KEY_CACHE.get(cache_key)
-                if cached is not None:
-                    token, expires_at = cached
-                    if now < expires_at:
-                        return token
+            now = time.monotonic()
+            with self._lock:
+                if self._api_key is not None and now < self._api_key_expires_at:
+                    return self._api_key
 
         response = self._send(
             "POST",
@@ -119,8 +110,9 @@ class PluggyClient:
         if not api_key or not isinstance(api_key, str):
             raise PluggyError("Pluggy auth response missing apiKey")
 
-        with _CACHE_LOCK:
-            _API_KEY_CACHE[cache_key] = (api_key, time.monotonic() + API_KEY_CACHE_TTL_SECONDS)
+        with self._lock:
+            self._api_key = api_key
+            self._api_key_expires_at = time.monotonic() + API_KEY_CACHE_TTL_SECONDS
         return api_key
 
     def _request(
@@ -194,13 +186,18 @@ class PluggyClient:
         return accounts
 
 
-def get_pluggy_client() -> PluggyClient | None:
-    """Dependência FastAPI que retorna o PluggyClient configurado ou None se desativado."""
-    if not settings.pluggy_configured:
+def build_pluggy_client(app_settings: Settings = settings) -> PluggyClient | None:
+    """Cria uma instância de PluggyClient se as credenciais estiverem configuradas."""
+    if not app_settings.pluggy_configured:
         return None
     return PluggyClient(
-        client_id=settings.PLUGGY_CLIENT_ID,
-        client_secret=settings.PLUGGY_CLIENT_SECRET,
-        base_url=settings.PLUGGY_API_BASE_URL,
-        timeout_seconds=settings.PLUGGY_TIMEOUT_SECONDS,
+        client_id=app_settings.PLUGGY_CLIENT_ID,
+        client_secret=app_settings.PLUGGY_CLIENT_SECRET,
+        base_url=app_settings.PLUGGY_API_BASE_URL,
+        timeout_seconds=app_settings.PLUGGY_TIMEOUT_SECONDS,
     )
+
+
+def get_pluggy_client(request: Request) -> PluggyClient | None:
+    """Dependência FastAPI que retorna o PluggyClient gerenciado em `app.state`."""
+    return getattr(request.app.state, "pluggy_client", None)
