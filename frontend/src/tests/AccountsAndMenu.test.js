@@ -64,6 +64,191 @@ describe("AccountsPage, Menu, and CategoryTransactionsCard", () => {
 
       expect(await screen.findByText("Nenhuma conta cadastrada")).toBeInTheDocument();
     });
+
+    it("renders stacked credit bill and totals summary with timezone-safe date (CU-01, EB-03)", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          {
+            id: 1,
+            card_key: "account-1",
+            account_type: "bank",
+            bank_name: "Nubank",
+            balance: 2450.5,
+            primary_color: "820AD1",
+            credit_card: {
+              balance: 1280.9,
+              credit_limit: 8000,
+              available_credit_limit: 6719.1,
+              due_date: "2027-01-07T00:00:00.000Z",
+              card_count: 1,
+            },
+          },
+          {
+            id: 2,
+            card_key: "account-2",
+            account_type: "bank",
+            bank_name: "Carteira Local",
+            balance: 250,
+            primary_color: "631027",
+            credit_card: null,
+          },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("Nubank")).toBeInTheDocument();
+      expect(screen.getByText("Fatura Atual")).toBeInTheDocument();
+      expect(screen.getAllByText(/1\.280,90/).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText("Vence 07/01 • Limite R$ 8.000")).toBeInTheDocument();
+      expect(screen.getByText("Saldo Total")).toBeInTheDocument();
+      expect(screen.getByText("Faturas Abertas")).toBeInTheDocument();
+      expect(screen.getByText(/2\.700,50/)).toBeInTheDocument();
+    });
+
+    it("hides bill block and totals summary when no account has a credit card (CU-02)", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          { id: 1, bank_name: "Nubank", balance: 1500.25, primary_color: "820AD1" },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("Nubank")).toBeInTheDocument();
+      expect(screen.queryByText("Fatura Atual")).not.toBeInTheDocument();
+      expect(screen.queryByText("Saldo Total")).not.toBeInTheDocument();
+      expect(screen.queryByText("Faturas Abertas")).not.toBeInTheDocument();
+    });
+
+    it("renders credit_only card with dash balance and excludes it from Saldo Total (CU-03, EB-08)", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          {
+            id: 1,
+            card_key: "account-1",
+            account_type: "bank",
+            bank_name: "Itaú",
+            balance: 1000,
+            primary_color: "FF5E00",
+            credit_card: null,
+          },
+          {
+            id: null,
+            card_key: "credit-item-xp",
+            account_type: "credit_only",
+            bank_name: "XP Cartão",
+            balance: null,
+            primary_color: "1E1E1E",
+            credit_card: {
+              balance: 450.5,
+              credit_limit: 5000,
+              due_date: "2027-01-12",
+              card_count: 1,
+            },
+          },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("XP Cartão")).toBeInTheDocument();
+      expect(screen.getByText("—")).toBeInTheDocument();
+      expect(screen.getByText("Vence 12/01 • Limite R$ 5.000")).toBeInTheDocument();
+      expect(screen.getByText("Saldo Total")).toBeInTheDocument();
+      expect(screen.getAllByText(/1\.000,00/).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText(/450,50/).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("handles partial metadata, zero bill, and negative refund in Faturas Abertas (EB-04, EB-05)", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          {
+            id: 1,
+            card_key: "account-1",
+            account_type: "bank",
+            bank_name: "Banco A",
+            balance: 500,
+            credit_card: { balance: 200, credit_limit: null, due_date: "2027-01-05" },
+          },
+          {
+            id: 2,
+            card_key: "account-2",
+            account_type: "bank",
+            bank_name: "Banco B",
+            balance: 300,
+            credit_card: { balance: 0, credit_limit: 2500.5, due_date: null },
+          },
+          {
+            id: 3,
+            card_key: "account-3",
+            account_type: "bank",
+            bank_name: "Banco C",
+            balance: 100,
+            credit_card: { balance: -50.25, credit_limit: null, due_date: null },
+          },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("Banco A")).toBeInTheDocument();
+      expect(screen.getByText("Vence 05/01")).toBeInTheDocument();
+      expect(screen.getByText("Limite R$ 2.500,50")).toBeInTheDocument();
+      expect(screen.queryByText(/•/)).not.toBeInTheDocument();
+      expect(screen.getByText(/-?R\$\s*50,25/)).toBeInTheDocument();
+      expect(screen.getByText(/^R\$\s*0,00$/)).toBeInTheDocument();
+      // Total Faturas Abertas soma max(0, balance): 200 + 0 + 0 = 200 (não abate -50,25)
+      expect(screen.getAllByText(/200,00/).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("ignores malformed primary_color values safely without CSS injection", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          {
+            id: 1,
+            card_key: "account-1",
+            account_type: "bank",
+            bank_name: "Safe Bank",
+            balance: 100,
+            primary_color: "820AD1; background-image: url(evil)",
+          },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      const title = await screen.findByText("Safe Bank");
+      const cardEl = title.closest("div")?.parentElement;
+      expect(cardEl).not.toBeNull();
+      const computedBg = window.getComputedStyle(cardEl).backgroundImage;
+      expect(computedBg).not.toContain("evil");
+    });
   });
 
   describe("Menu", () => {

@@ -1,13 +1,27 @@
+from datetime import date as DateType, datetime
+import re
 from typing import Any
 
 from sqlmodel import Session, select
 
 from app.config import settings
 from app.feature_flags import FeatureFlag, is_feature_enabled
-from app.models import Account, Bank, PluggyItem, User, utc_now
+from app.models import Account, Bank, CreditCard, PluggyItem, User, utc_now
 from app.services.pluggy_client import PluggyClient, PluggyError
 
 _GENERIC_PROXY_CONNECTOR_NAMES = {"meupluggy", "meu pluggy"}
+_ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+_HEX_COLOR_RE = re.compile(r"^(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
+
+
+def _sanitize_hex_color(value: Any) -> str | None:
+    cleaned = _clean_text(value)
+    if not cleaned:
+        return None
+    normalized = cleaned.lstrip("#").strip()
+    if not _HEX_COLOR_RE.match(normalized):
+        return None
+    return normalized
 
 
 def _clean_text(value: Any) -> str | None:
@@ -23,10 +37,40 @@ def _is_generic_proxy_name(name: str | None) -> bool:
     return name.strip().lower() in _GENERIC_PROXY_CONNECTOR_NAMES
 
 
+def _parse_pluggy_date(value: Any) -> DateType | None:
+    """Extrai YYYY-MM-DD sem conversão de fuso horário para evitar deslocamento de dia."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, DateType):
+        return value
+    if isinstance(value, str):
+        match = _ISO_DATE_PREFIX_RE.match(value.strip())
+        if not match:
+            return None
+        try:
+            return DateType.fromisoformat(match.group(1))
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_optional_float(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def format_synced_account_name(
     connector_name: str | None,
     account_name: str | None,
     marketing_name: str | None,
+    *,
+    default_name: str = "Conta Bancária",
 ) -> str:
     """Monta um nome legível para o card da conta evitando prefixo genérico do proxy."""
     clean_connector = _clean_text(connector_name)
@@ -46,7 +90,7 @@ def format_synced_account_name(
             return acct_label
         return f"{clean_connector} - {acct_label}"
 
-    return acct_label or clean_connector or "Conta Bancária"
+    return acct_label or clean_connector or default_name
 
 
 def upsert_pluggy_bank(session: Session, connector: dict[str, Any] | None) -> Bank | None:
@@ -55,8 +99,7 @@ def upsert_pluggy_bank(session: Session, connector: dict[str, Any] | None) -> Ba
         return None
 
     name = _clean_text(connector.get("name"))
-    raw_color = _clean_text(connector.get("primaryColor"))
-    primary_color = raw_color.lstrip("#").strip() if raw_color else None
+    primary_color = _sanitize_hex_color(connector.get("primaryColor"))
     institution_url = _clean_text(connector.get("institutionUrl"))
     institution_image_url = _clean_text(connector.get("imageUrl"))
 
@@ -106,10 +149,12 @@ def sync_pluggy_item(
     client: PluggyClient,
     *,
     item_payload: dict[str, Any] | None = None,
-) -> list[Account]:
-    """Sincroniza contas BANK de um PluggyItem como espelho fiel no banco local."""
+) -> dict[str, list[Any]]:
+    """Sincroniza contas BANK e cartões CREDIT de um PluggyItem como espelho fiel no banco local."""
     resolved_item = item_payload if item_payload is not None else client.get_item(pluggy_item.pluggy_item_id)
-    bank_accounts = client.list_bank_accounts(pluggy_item.pluggy_item_id)
+    raw_accounts = client.list_accounts(pluggy_item.pluggy_item_id)
+    bank_accounts = [acc for acc in raw_accounts if acc.get("type") == "BANK"]
+    credit_accounts = [acc for acc in raw_accounts if acc.get("type") == "CREDIT"]
 
     connector = resolved_item.get("connector")
     connector_dict = connector if isinstance(connector, dict) else {}
@@ -125,8 +170,13 @@ def sync_pluggy_item(
 
     synced_accounts: list[Account] = []
     for raw_acc in bank_accounts:
-        pluggy_account_id = str(raw_acc["id"])
-        balance = float(raw_acc.get("balance") or 0.0)
+        raw_acc_id = raw_acc.get("id")
+        if raw_acc_id is None or not str(raw_acc_id).strip():
+            continue
+        pluggy_account_id = str(raw_acc_id).strip()
+        parsed_balance = _parse_optional_float(raw_acc.get("balance"))
+        balance = parsed_balance if parsed_balance is not None else 0.0
+        account_subtype = _clean_text(raw_acc.get("subtype"))
         display_name = format_synced_account_name(
             connector_name=connector_name,
             account_name=raw_acc.get("name"),
@@ -148,6 +198,7 @@ def sync_pluggy_item(
                 bank_id=bank.id if bank else None,
                 pluggy_account_id=pluggy_account_id,
                 pluggy_item_id=pluggy_item.pluggy_item_id,
+                account_subtype=account_subtype,
                 last_synced_at=now,
                 created_at=now,
                 updated_at=now,
@@ -158,11 +209,83 @@ def sync_pluggy_item(
             account.balance = balance
             account.bank_id = bank.id if bank else None
             account.pluggy_item_id = pluggy_item.pluggy_item_id
+            account.account_subtype = account_subtype
             account.last_synced_at = now
             account.updated_at = now
 
         session.add(account)
         synced_accounts.append(account)
+
+    synced_credit_cards: list[CreditCard] = []
+    seen_credit_ids: set[str] = set()
+    for raw_card in credit_accounts:
+        raw_card_id = raw_card.get("id")
+        if raw_card_id is None or not str(raw_card_id).strip():
+            continue
+        pluggy_card_id = str(raw_card_id).strip()
+        seen_credit_ids.add(pluggy_card_id)
+        parsed_card_balance = _parse_optional_float(raw_card.get("balance"))
+        card_balance = parsed_card_balance if parsed_card_balance is not None else 0.0
+        raw_credit_data = raw_card.get("creditData")
+        credit_data = raw_credit_data if isinstance(raw_credit_data, dict) else {}
+        card_name = format_synced_account_name(
+            connector_name=connector_name,
+            account_name=raw_card.get("name"),
+            marketing_name=raw_card.get("marketingName"),
+            default_name="Cartão de Crédito",
+        )
+        credit_limit = _parse_optional_float(credit_data.get("creditLimit"))
+        available_credit_limit = _parse_optional_float(credit_data.get("availableCreditLimit"))
+        due_date = _parse_pluggy_date(credit_data.get("balanceDueDate"))
+        close_date = _parse_pluggy_date(credit_data.get("balanceCloseDate"))
+
+        credit_card = session.exec(
+            select(CreditCard).where(
+                CreditCard.user_id == pluggy_item.user_id,
+                CreditCard.pluggy_account_id == pluggy_card_id,
+            )
+        ).first()
+
+        if credit_card is None:
+            credit_card = CreditCard(
+                user_id=pluggy_item.user_id,
+                bank_id=bank.id if bank else None,
+                pluggy_account_id=pluggy_card_id,
+                pluggy_item_id=pluggy_item.pluggy_item_id,
+                name=card_name,
+                balance=card_balance,
+                credit_limit=credit_limit,
+                available_credit_limit=available_credit_limit,
+                balance_due_date=due_date,
+                balance_close_date=close_date,
+                last_synced_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+        else:
+            credit_card.bank_id = bank.id if bank else None
+            credit_card.pluggy_item_id = pluggy_item.pluggy_item_id
+            credit_card.name = card_name
+            credit_card.balance = card_balance
+            credit_card.credit_limit = credit_limit
+            credit_card.available_credit_limit = available_credit_limit
+            credit_card.balance_due_date = due_date
+            credit_card.balance_close_date = close_date
+            credit_card.last_synced_at = now
+            credit_card.updated_at = now
+
+        session.add(credit_card)
+        synced_credit_cards.append(credit_card)
+
+    existing_item_cards = session.exec(
+        select(CreditCard).where(
+            CreditCard.user_id == pluggy_item.user_id,
+            CreditCard.pluggy_item_id == pluggy_item.pluggy_item_id,
+        )
+    ).all()
+    for persisted_card in existing_item_cards:
+        if persisted_card.pluggy_account_id not in seen_credit_ids:
+            session.delete(persisted_card)
 
     pluggy_item.last_synced_at = now
     pluggy_item.last_sync_status = "ok"
@@ -173,8 +296,10 @@ def sync_pluggy_item(
 
     for account in synced_accounts:
         session.refresh(account)
+    for credit_card in synced_credit_cards:
+        session.refresh(credit_card)
     session.refresh(pluggy_item)
-    return synced_accounts
+    return {"accounts": synced_accounts, "credit_cards": synced_credit_cards}
 
 
 def sync_user_accounts(
@@ -197,6 +322,7 @@ def sync_user_accounts(
 
     synced_items = 0
     synced_accounts = 0
+    synced_credit_cards = 0
     errors: list[dict[str, str]] = []
     now = utc_now()
 
@@ -209,9 +335,10 @@ def sync_user_accounts(
         item_db_id = item.id
         pluggy_item_id = item.pluggy_item_id
         try:
-            accounts = sync_pluggy_item(session, item, client)
+            synced = sync_pluggy_item(session, item, client)
             synced_items += 1
-            synced_accounts += len(accounts)
+            synced_accounts += len(synced["accounts"])
+            synced_credit_cards += len(synced["credit_cards"])
         except PluggyError as exc:
             session.rollback()
             persisted_item = session.get(PluggyItem, item_db_id) if item_db_id is not None else None
@@ -226,6 +353,7 @@ def sync_user_accounts(
     return {
         "synced_items": synced_items,
         "synced_accounts": synced_accounts,
+        "synced_credit_cards": synced_credit_cards,
         "errors": errors,
     }
 

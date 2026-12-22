@@ -53,6 +53,31 @@ class Account(SQLModel, table=True):
     bank_id: int | None = None
     pluggy_account_id: str | None = Field(default=None, index=True)
     pluggy_item_id: str | None = Field(default=None, index=True)
+    account_subtype: str | None = None
+    last_synced_at: NaiveDatetime | None = None
+    created_at: NaiveDatetime = Field(default_factory=utc_now)
+    updated_at: NaiveDatetime = Field(default_factory=utc_now)
+
+
+class CreditCard(SQLModel, table=True):
+    """Tabela `credit_cards` — cartões de crédito sincronizados via Pluggy (separados de `accounts`)."""
+
+    __tablename__ = "credit_cards"
+    __table_args__ = (
+        UniqueConstraint("user_id", "pluggy_account_id", name="uq_credit_cards_user_pluggy_account"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(index=True)
+    bank_id: int | None = None
+    pluggy_account_id: str = Field(index=True)
+    pluggy_item_id: str = Field(index=True)
+    name: str | None = None
+    balance: float | None = 0.0
+    credit_limit: float | None = None
+    available_credit_limit: float | None = None
+    balance_due_date: DateType | None = None
+    balance_close_date: DateType | None = None
     last_synced_at: NaiveDatetime | None = None
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)

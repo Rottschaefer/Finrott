@@ -1,11 +1,14 @@
+from collections import defaultdict
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlmodel import Session, select
 
 from app.database import get_session
 from app.feature_flags import FeatureFlag, require_feature
-from app.models import Account, Bank, PluggyItem, User, utc_now
+from app.models import Account, Bank, CreditCard, PluggyItem, User, utc_now
 from app.schemas import (
     AccountCreate,
+    AccountCreditCardSummary,
     AccountResponse,
     AccountsSyncResponse,
     AccountUpdate,
@@ -24,7 +27,47 @@ from app.services.pluggy_sync import (
 router = APIRouter(prefix="/accounts", tags=["Accounts"])
 
 
-def build_account_response(account: Account, bank: Bank | None) -> AccountResponse:
+def aggregate_credit_cards(cards: list[CreditCard]) -> AccountCreditCardSummary | None:
+    """Agrega um ou mais cartões do mesmo PluggyItem em um único resumo para o card."""
+    if not cards:
+        return None
+    total_balance = round(sum(float(card.balance or 0.0) for card in cards), 2)
+    limits = [float(card.credit_limit) for card in cards if card.credit_limit is not None]
+    available_limits = [
+        float(card.available_credit_limit) for card in cards if card.available_credit_limit is not None
+    ]
+    due_dates = [card.balance_due_date for card in cards if card.balance_due_date is not None]
+    close_dates = [card.balance_close_date for card in cards if card.balance_close_date is not None]
+
+    return AccountCreditCardSummary(
+        balance=total_balance,
+        credit_limit=round(sum(limits), 2) if limits else None,
+        available_credit_limit=round(sum(available_limits), 2) if available_limits else None,
+        due_date=min(due_dates) if due_dates else None,
+        close_date=min(close_dates) if close_dates else None,
+        card_count=len(cards),
+    )
+
+
+def pick_primary_account_id(accounts: list[Account]) -> int | None:
+    """Escolhe a conta BANK principal do item (prioriza CHECKING_ACCOUNT, depois menor id)."""
+    if not accounts:
+        return None
+    checking_accounts = [
+        acc for acc in accounts if acc.account_subtype == "CHECKING_ACCOUNT" and acc.id is not None
+    ]
+    if checking_accounts:
+        return min(acc.id for acc in checking_accounts if acc.id is not None)
+    valid_ids = [acc.id for acc in accounts if acc.id is not None]
+    return min(valid_ids) if valid_ids else None
+
+
+def build_account_response(
+    account: Account,
+    bank: Bank | None,
+    *,
+    credit_card: AccountCreditCardSummary | None = None,
+) -> AccountResponse:
     """Mescla dados da conta com os metadados visuais do banco sem sobrescrever `account.id`."""
     return AccountResponse(
         id=account.id,
@@ -38,9 +81,48 @@ def build_account_response(account: Account, bank: Bank | None) -> AccountRespon
         institution_image_url=bank.institution_image_url if bank else None,
         pluggy_account_id=account.pluggy_account_id,
         pluggy_item_id=account.pluggy_item_id,
+        account_type="bank",
+        account_subtype=account.account_subtype,
+        card_key=f"account-{account.id}",
+        credit_card=credit_card,
         last_synced_at=account.last_synced_at,
         created_at=account.created_at,
         updated_at=account.updated_at,
+    )
+
+
+def build_credit_only_account_response(
+    user_id: int,
+    pluggy_item_id: str,
+    cards: list[CreditCard],
+    bank: Bank | None,
+) -> AccountResponse:
+    """Representa um item Pluggy apenas com cartão CREDIT (sem conta BANK e sem saldo falso)."""
+    if len(cards) == 1:
+        display_name = cards[0].name or (bank.name if bank else "Cartão de Crédito")
+    else:
+        display_name = f"{bank.name} - Cartões" if bank and bank.name else (cards[0].name or "Cartão de Crédito")
+    synced_dates = [card.last_synced_at for card in cards if card.last_synced_at is not None]
+
+    return AccountResponse(
+        id=None,
+        user_id=user_id,
+        bank_name=display_name,
+        balance=None,
+        bank_id=bank.id if bank else cards[0].bank_id,
+        name=bank.name if bank else None,
+        primary_color=bank.primary_color if bank else None,
+        institution_url=bank.institution_url if bank else None,
+        institution_image_url=bank.institution_image_url if bank else None,
+        pluggy_account_id=None,
+        pluggy_item_id=pluggy_item_id,
+        account_type="credit_only",
+        account_subtype="CREDIT_CARD",
+        card_key=f"credit-item-{pluggy_item_id}",
+        credit_card=aggregate_credit_cards(cards),
+        last_synced_at=max(synced_dates) if synced_dates else None,
+        created_at=min(card.created_at for card in cards),
+        updated_at=max(card.updated_at for card in cards),
     )
 
 
@@ -60,13 +142,55 @@ def build_connection_response(item: PluggyItem) -> PluggyConnectionResponse:
 
 
 def list_user_account_responses(session: Session, user_id: int) -> list[AccountResponse]:
-    statement = (
+    account_rows = session.exec(
         select(Account, Bank)
         .outerjoin(Bank, Account.bank_id == Bank.id)
         .where(Account.user_id == user_id)
-    )
-    rows = session.exec(statement).all()
-    return [build_account_response(account, bank) for account, bank in rows]
+        .order_by(Account.id)
+    ).all()
+    card_rows = session.exec(
+        select(CreditCard, Bank)
+        .outerjoin(Bank, CreditCard.bank_id == Bank.id)
+        .where(CreditCard.user_id == user_id)
+        .order_by(CreditCard.id)
+    ).all()
+
+    accounts_by_item: dict[str, list[Account]] = defaultdict(list)
+    for account, _ in account_rows:
+        if account.pluggy_item_id:
+            accounts_by_item[account.pluggy_item_id].append(account)
+
+    cards_by_item: dict[str, list[CreditCard]] = defaultdict(list)
+    bank_by_item: dict[str, Bank | None] = {}
+    for card, bank in card_rows:
+        cards_by_item[card.pluggy_item_id].append(card)
+        if card.pluggy_item_id not in bank_by_item or (bank_by_item[card.pluggy_item_id] is None and bank is not None):
+            bank_by_item[card.pluggy_item_id] = bank
+
+    primary_account_ids = {
+        item_id: pick_primary_account_id(item_accounts)
+        for item_id, item_accounts in accounts_by_item.items()
+    }
+
+    responses: list[AccountResponse] = []
+    for account, bank in account_rows:
+        credit_summary: AccountCreditCardSummary | None = None
+        if account.pluggy_item_id and primary_account_ids.get(account.pluggy_item_id) == account.id:
+            credit_summary = aggregate_credit_cards(cards_by_item.get(account.pluggy_item_id, []))
+        responses.append(build_account_response(account, bank, credit_card=credit_summary))
+
+    for item_id, item_cards in cards_by_item.items():
+        if item_id not in accounts_by_item:
+            responses.append(
+                build_credit_only_account_response(
+                    user_id=user_id,
+                    pluggy_item_id=item_id,
+                    cards=item_cards,
+                    bank=bank_by_item.get(item_id),
+                )
+            )
+
+    return responses
 
 
 def resolve_or_create_bank(
@@ -145,6 +269,7 @@ def sync_accounts(
     return AccountsSyncResponse(
         synced_items=summary["synced_items"],
         synced_accounts=summary["synced_accounts"],
+        synced_credit_cards=summary["synced_credit_cards"],
         errors=[PluggySyncErrorItem(**err) for err in summary["errors"]],
         accounts=accounts,
     )
@@ -266,6 +391,15 @@ def delete_connection(
             account.updated_at = now
             session.add(account)
 
+    linked_cards = session.exec(
+        select(CreditCard).where(
+            CreditCard.user_id == current_user.id,
+            CreditCard.pluggy_item_id == conn.pluggy_item_id,
+        )
+    ).all()
+    for card in linked_cards:
+        session.delete(card)
+
     session.delete(conn)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -279,7 +413,27 @@ def get_account(
 ) -> AccountResponse:
     account = get_owned_account(session, account_id, current_user.id)
     bank = session.get(Bank, account.bank_id) if account.bank_id else None
-    return build_account_response(account, bank)
+    credit_summary: AccountCreditCardSummary | None = None
+    if account.pluggy_item_id:
+        sibling_accounts = list(
+            session.exec(
+                select(Account).where(
+                    Account.user_id == current_user.id,
+                    Account.pluggy_item_id == account.pluggy_item_id,
+                )
+            ).all()
+        )
+        if pick_primary_account_id(sibling_accounts) == account.id:
+            item_cards = list(
+                session.exec(
+                    select(CreditCard).where(
+                        CreditCard.user_id == current_user.id,
+                        CreditCard.pluggy_item_id == account.pluggy_item_id,
+                    )
+                ).all()
+            )
+            credit_summary = aggregate_credit_cards(item_cards)
+    return build_account_response(account, bank, credit_card=credit_summary)
 
 
 @router.post("", response_model=AccountResponse, status_code=status.HTTP_201_CREATED)

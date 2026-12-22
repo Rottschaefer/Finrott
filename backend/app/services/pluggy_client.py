@@ -1,6 +1,8 @@
+import re
 from threading import Lock
 import time
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import Request
 import httpx
@@ -9,6 +11,15 @@ from app.config import Settings, settings
 
 # Pluggy apiKey expires after 2 hours (7200s); cache for 1h45m (6300s).
 API_KEY_CACHE_TTL_SECONDS = 6300.0
+MAX_ACCOUNT_PAGES = 20
+_ITEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _validate_item_id(item_id: str) -> str:
+    cleaned = item_id.strip() if isinstance(item_id, str) else ""
+    if not _ITEM_ID_RE.match(cleaned):
+        raise PluggyError("Invalid Pluggy item_id format")
+    return cleaned
 
 
 class PluggyError(Exception):
@@ -155,35 +166,51 @@ class PluggyClient:
 
     def get_item(self, item_id: str) -> dict[str, Any]:
         """Recupera metadados do Item (conexão e conector bancário) na Pluggy."""
-        return self._request("GET", f"/items/{item_id}")
+        clean_id = _validate_item_id(item_id)
+        return self._request("GET", f"/items/{quote(clean_id, safe='')}")
 
-    def list_bank_accounts(self, item_id: str) -> list[dict[str, Any]]:
-        """Lista contas do tipo BANK (corrente/poupança) de um Item com paginação."""
+    def list_accounts(
+        self,
+        item_id: str,
+        *,
+        account_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lista contas de um Item com paginação limitada, opcionalmente filtrando por `type`."""
+        clean_id = _validate_item_id(item_id)
         accounts: list[dict[str, Any]] = []
         page = 1
 
         while True:
-            payload = self._request(
-                "GET",
-                "/accounts",
-                params={
-                    "itemId": item_id,
-                    "type": "BANK",
-                    "page": page,
-                    "pageSize": 500,
-                },
-            )
+            params: dict[str, Any] = {
+                "itemId": clean_id,
+                "page": page,
+                "pageSize": 500,
+            }
+            if account_type is not None:
+                params["type"] = account_type
+
+            payload = self._request("GET", "/accounts", params=params)
             results = payload.get("results") or []
             for account in results:
-                if isinstance(account, dict) and account.get("type") == "BANK":
-                    accounts.append(account)
+                if not isinstance(account, dict):
+                    continue
+                if account_type is not None and account.get("type") != account_type:
+                    continue
+                accounts.append(account)
 
-            total_pages = int(payload.get("totalPages") or 1)
-            if page >= total_pages or not results:
+            try:
+                total_pages = max(1, int(payload.get("totalPages") or 1))
+            except (TypeError, ValueError):
+                total_pages = 1
+            if page >= min(total_pages, MAX_ACCOUNT_PAGES) or not results:
                 break
             page += 1
 
         return accounts
+
+    def list_bank_accounts(self, item_id: str) -> list[dict[str, Any]]:
+        """Lista contas do tipo BANK (corrente/poupança) de um Item com paginação."""
+        return self.list_accounts(item_id, account_type="BANK")
 
 
 def build_pluggy_client(app_settings: Settings = settings) -> PluggyClient | None:

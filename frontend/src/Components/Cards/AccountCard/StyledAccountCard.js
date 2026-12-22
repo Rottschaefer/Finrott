@@ -1,5 +1,15 @@
 import styled from "styled-components";
 
+const HEX_COLOR_RE = /^(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
+
+const sanitizeHexColor = (value) => {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const cleaned = value.trim().replace(/^#/, "").trim();
+  return HEX_COLOR_RE.test(cleaned) ? cleaned : null;
+};
+
 export const StyledAccountCard = styled.div`
   position: relative;
   display: flex;
@@ -8,10 +18,10 @@ export const StyledAccountCard = styled.div`
   min-height: 170px;
   border-radius: 0px;
   padding: 1.4rem;
-  background: ${(props) =>
-    props.color
-      ? `#${props.color}`
-      : "var(--bg-card, #631027)"};
+  background: ${(props) => {
+    const safeColor = sanitizeHexColor(props.color);
+    return safeColor ? `#${safeColor}` : "var(--bg-card, #631027)";
+  }};
   border: 3px solid var(--border-beige, #EAD7B3);
   outline: 2px solid var(--pixel-ink, #22050C);
   box-shadow: 4px 4px 0px 0px var(--pixel-ink, #22050C),
@@ -82,4 +92,49 @@ export const StyledBalance = styled.span`
   color: var(--text-primary, #F4E6C8);
   letter-spacing: 0.02em;
   text-shadow: 2px 2px 0px var(--pixel-ink, #22050C);
+`;
+
+export const CreditBillBox = styled.div`
+  margin-top: 0.9rem;
+  padding: 0.65rem 0.75rem;
+  background: rgba(34, 5, 12, 0.78);
+  border: 2px solid var(--border-beige, #EAD7B3);
+  box-shadow: inset 2px 2px 0px 0px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+`;
+
+export const CreditBillHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+`;
+
+export const CreditBillLabel = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #FB7185;
+`;
+
+export const CreditBillAmount = styled.span`
+  font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
+  font-size: 1rem;
+  font-weight: 700;
+  color: #FB7185;
+  letter-spacing: 0.01em;
+`;
+
+export const CreditBillMeta = styled.span`
+  font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.7rem;
+  color: var(--text-tertiary, #D6BC8B);
 `;
