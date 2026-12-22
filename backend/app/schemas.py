@@ -1,8 +1,24 @@
 from datetime import date as DateType, datetime, time
 from decimal import Decimal
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+_PLUGGY_ITEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_HEX_COLOR_RE = re.compile(r"^(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
+
+
+def normalize_hex_color(value: str | None) -> str | None:
+    """Valida e normaliza cores hexadecimais (3 ou 6 dígitos, sem `#`) contra CSS injection."""
+    if value is None:
+        return None
+    cleaned = value.strip().lstrip("#").strip()
+    if not cleaned:
+        return None
+    if not _HEX_COLOR_RE.match(cleaned):
+        raise ValueError("primary_color deve ser um código hexadecimal válido (3 ou 6 dígitos)")
+    return cleaned
 
 
 def unwrap_key(data: Any, key: str) -> Any:
@@ -87,6 +103,11 @@ class BankPayload(BaseModel):
     institution_url: str | None = None
     institution_image_url: str | None = None
 
+    @field_validator("primary_color")
+    @classmethod
+    def validate_primary_color(cls, value: str | None) -> str | None:
+        return normalize_hex_color(value)
+
     @model_validator(mode="before")
     @classmethod
     def unwrap_bank(cls, data: Any) -> Any:
@@ -98,6 +119,11 @@ class AccountCreate(BaseModel):
     balance: float = 0.0
     primary_color: str | None = None
     bank_id: int | None = None
+
+    @field_validator("primary_color")
+    @classmethod
+    def validate_primary_color(cls, value: str | None) -> str | None:
+        return normalize_hex_color(value)
 
     @model_validator(mode="before")
     @classmethod
@@ -111,14 +137,28 @@ class AccountUpdate(BaseModel):
     primary_color: str | None = None
     bank_id: int | None = None
 
+    @field_validator("primary_color")
+    @classmethod
+    def validate_primary_color(cls, value: str | None) -> str | None:
+        return normalize_hex_color(value)
+
     @model_validator(mode="before")
     @classmethod
     def unwrap_account(cls, data: Any) -> Any:
         return unwrap_key(data, "account")
 
 
+class AccountCreditCardSummary(BaseModel):
+    balance: float = 0.0
+    credit_limit: float | None = None
+    available_credit_limit: float | None = None
+    due_date: DateType | None = None
+    close_date: DateType | None = None
+    card_count: int = 1
+
+
 class AccountResponse(BaseModel):
-    id: int
+    id: int | None = None
     user_id: int
     bank_name: str | None = None
     balance: float | None = 0.0
@@ -129,6 +169,10 @@ class AccountResponse(BaseModel):
     institution_image_url: str | None = None
     pluggy_account_id: str | None = None
     pluggy_item_id: str | None = None
+    account_type: Literal["bank", "credit_only"] = "bank"
+    account_subtype: str | None = None
+    card_key: str | None = None
+    credit_card: AccountCreditCardSummary | None = None
     last_synced_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
@@ -143,6 +187,8 @@ class PluggyConnectionCreate(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("pluggy_item_id não pode ser vazio")
+        if not _PLUGGY_ITEM_ID_RE.match(cleaned):
+            raise ValueError("pluggy_item_id contém caracteres inválidos")
         return cleaned
 
     @model_validator(mode="before")
@@ -171,6 +217,7 @@ class PluggySyncErrorItem(BaseModel):
 class AccountsSyncResponse(BaseModel):
     synced_items: int
     synced_accounts: int
+    synced_credit_cards: int = 0
     errors: list[PluggySyncErrorItem]
     accounts: list[AccountResponse]
 

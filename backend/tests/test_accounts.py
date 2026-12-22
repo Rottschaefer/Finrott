@@ -89,3 +89,31 @@ def test_accounts_user_isolation_and_banks_crud(client: TestClient) -> None:
     assert bank_res.status_code == 201
     bank_id = bank_res.json()["id"]
     assert client.get(f"/banks/{bank_id}", headers={"Authorization": token_a}).status_code == 200
+
+    # Validação de primary_color contra CSS injection (aceita hex 3 ou 6 dígitos com/sem #)
+    bad_color = client.post(
+        "/accounts",
+        json={
+            "account": {
+                "bank_name": "Evil Bank",
+                "balance": 10,
+                "primary_color": "820AD1; color: red",
+            }
+        },
+        headers={"Authorization": token_a},
+    )
+    assert bad_color.status_code == 422
+
+    short_hex = client.post(
+        "/accounts",
+        json={
+            "account": {
+                "bank_name": "Short Hex",
+                "balance": 20,
+                "primary_color": "#abc",
+            }
+        },
+        headers={"Authorization": token_a},
+    )
+    assert short_hex.status_code == 201
+    assert short_hex.json()["primary_color"] == "abc"

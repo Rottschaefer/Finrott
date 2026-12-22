@@ -9,6 +9,10 @@ import {
   AccountsHeader,
   AccountsTitle,
   AccountsSubtitle,
+  TotalsSummary,
+  TotalStatBox,
+  TotalStatLabel,
+  TotalStatValue,
   AccountsGrid,
   EmptyAccountsState,
 } from "./StyledAccountsPage";
@@ -17,6 +21,12 @@ import { AddAccountPopUp } from "../../Components/PopUps/AddAccountPopUp/AddAcco
 import { Loading } from "../../Components/Loading/Loading";
 import { getStoredToken } from "../../utils/tokenStorage";
 import { FaBuildingColumns } from "react-icons/fa6";
+
+const formatCurrencyBrl = (value) =>
+  Number(value).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
 
 export const AccountsPage = () => {
   const navigate = useNavigate();
@@ -53,6 +63,24 @@ export const AccountsPage = () => {
     fetchAccounts();
   }, [token, updatePage, navigate]);
 
+  const hasCreditCards =
+    !isLoading && accounts.some((acc) => Boolean(acc.credit_card));
+  const totalBalance = accounts.reduce((sum, acc) => {
+    const isCreditOnly =
+      acc.account_type === "credit_only" ||
+      (acc.balance === null && Boolean(acc.credit_card));
+    if (isCreditOnly || acc.balance === null || acc.balance === undefined) {
+      return sum;
+    }
+    return sum + Number(acc.balance);
+  }, 0);
+  const totalOpenBills = accounts.reduce((sum, acc) => {
+    if (!acc.credit_card) {
+      return sum;
+    }
+    return sum + Math.max(0, Number(acc.credit_card.balance ?? 0));
+  }, 0);
+
   return (
     <StyledSummaryPage>
       <AccountsHeader>
@@ -62,6 +90,18 @@ export const AccountsPage = () => {
             Gerencie seus saldos e contas conectadas
           </AccountsSubtitle>
         </div>
+        {hasCreditCards && (
+          <TotalsSummary>
+            <TotalStatBox>
+              <TotalStatLabel>Saldo Total</TotalStatLabel>
+              <TotalStatValue>{formatCurrencyBrl(totalBalance)}</TotalStatValue>
+            </TotalStatBox>
+            <TotalStatBox>
+              <TotalStatLabel>Faturas Abertas</TotalStatLabel>
+              <TotalStatValue $accent>{formatCurrencyBrl(totalOpenBills)}</TotalStatValue>
+            </TotalStatBox>
+          </TotalsSummary>
+        )}
       </AccountsHeader>
 
       {isLoading ? (
@@ -77,7 +117,10 @@ export const AccountsPage = () => {
       ) : (
         <AccountsGrid>
           {accounts.map((account, index) => (
-            <AccountCard key={account.id || index} account={account} />
+            <AccountCard
+              key={account.card_key || account.id || index}
+              account={account}
+            />
           ))}
         </AccountsGrid>
       )}

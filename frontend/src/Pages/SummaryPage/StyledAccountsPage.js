@@ -40,6 +40,40 @@ export const AccountsSubtitle = styled.p`
   margin-top: 0.35rem;
 `;
 
+export const TotalsSummary = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  max-width: 100%;
+`;
+
+export const TotalStatBox = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.85rem;
+  min-width: 140px;
+  background: var(--bg-surface, #380916);
+  border: 2px solid var(--border-beige, #EAD7B3);
+  box-shadow: 3px 3px 0px 0px var(--pixel-ink, #22050C);
+`;
+
+export const TotalStatLabel = styled.span`
+  font-family: var(--font-pixel-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-tertiary, #D6BC8B);
+`;
+
+export const TotalStatValue = styled.span`
+  font-family: var(--font-pixel-mono);
+  font-size: 1rem;
+  font-weight: 700;
+  color: ${(props) => (props.$accent ? "#FB7185" : "var(--text-primary, #F4E6C8)")};
+`;
+
 export const AccountsGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
