@@ -33,7 +33,7 @@ These guidelines apply to every task in this repository. Keep changes minimal, t
 - **Backend gate (`>= 85%` coverage):**
   `cd backend && uv run pytest -v --cov=app --cov-fail-under=85`
   *(If local `.env` overrides `CORS_ORIGINS`, pass `CORS_ORIGINS="http://localhost:3000,http://127.0.0.1:3000,https://finrott.vercel.app"`.)*
-- **Frontend gate (`>= 80%` statements/lines + build):**
-  `cd frontend && npm run test:coverage && npm run build`
+- **Frontend gate (`>= 80%` statements/lines + audit + build):**
+  `cd frontend && npm audit --audit-level=high && npm run test:coverage && npm run build`
 - **E2E / Visual gate:** run `npx playwright test` for UI changes affecting existing views (zero horizontal overflow at `375px`/`414px`/`1280px`, `>= 16px` input font size, snapshot diff `<= 0.02`).
 - Update [REQUIREMENTS.md](./REQUIREMENTS.md) (and [docs/adr/](./docs/adr/) for architectural decisions) in the same PR as behavioral changes.
