@@ -1,14 +1,5 @@
 import styled from "styled-components";
-
-const HEX_COLOR_RE = /^(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
-
-const sanitizeHexColor = (value) => {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const cleaned = value.trim().replace(/^#/, "").trim();
-  return HEX_COLOR_RE.test(cleaned) ? cleaned : null;
-};
+import { sanitizeHexColor } from "../../../utils/accountColors";
 
 export const StyledAccountCard = styled.div`
   position: relative;
@@ -18,6 +9,7 @@ export const StyledAccountCard = styled.div`
   min-height: 170px;
   border-radius: 0px;
   padding: 1.4rem;
+  cursor: ${(props) => (props.$clickable ? "pointer" : "default")};
   background: ${(props) => {
     const safeColor = sanitizeHexColor(props.color);
     return safeColor ? `#${safeColor}` : "var(--bg-card, #631027)";
@@ -65,9 +57,9 @@ export const StyledCardTitle = styled.h3`
   font-family: var(--font-pixel-display, 'Silkscreen', monospace);
   font-size: 1.15rem;
   font-weight: 700;
-  color: var(--text-primary, #F4E6C8);
+  color: ${(props) => (props.$isLight ? "#22050C" : "var(--text-primary, #F4E6C8)")};
   letter-spacing: 0.02em;
-  text-shadow: 2px 2px 0px var(--pixel-ink, #22050C);
+  text-shadow: ${(props) => (props.$isLight ? "none" : "2px 2px 0px var(--pixel-ink, #22050C)")};
 `;
 
 export const CardBottom = styled.div`
@@ -81,7 +73,7 @@ export const BalanceLabel = styled.span`
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text-secondary, #E5C07B);
+  color: ${(props) => (props.$isLight ? "#5C2434" : "var(--text-secondary, #E5C07B)")};
   font-weight: 600;
 `;
 
@@ -89,9 +81,9 @@ export const StyledBalance = styled.span`
   font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
   font-size: 1.45rem;
   font-weight: 700;
-  color: var(--text-primary, #F4E6C8);
+  color: ${(props) => (props.$isLight ? "#22050C" : "var(--text-primary, #F4E6C8)")};
   letter-spacing: 0.02em;
-  text-shadow: 2px 2px 0px var(--pixel-ink, #22050C);
+  text-shadow: ${(props) => (props.$isLight ? "none" : "2px 2px 0px var(--pixel-ink, #22050C)")};
 `;
 
 export const CreditBillBox = styled.div`

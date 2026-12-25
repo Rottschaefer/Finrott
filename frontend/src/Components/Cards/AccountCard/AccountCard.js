@@ -13,6 +13,7 @@ import {
   CreditBillMeta,
 } from "./StyledAccountCard";
 import { FaBuildingColumns, FaCreditCard } from "react-icons/fa6";
+import { isLightBackground } from "../../../utils/accountColors";
 
 const formatCurrencyBrl = (value) =>
   Number(value).toLocaleString("pt-BR", {
@@ -44,11 +45,14 @@ const formatDueDateShort = (dateValue) => {
   return `${match[3]}/${match[2]}`;
 };
 
-export const AccountCard = ({ account }) => {
+export const AccountCard = ({ account, onClick }) => {
   const creditCard = account.credit_card || null;
   const isCreditOnly =
     account.account_type === "credit_only" ||
     (account.balance === null && Boolean(creditCard));
+  const isLight = isLightBackground(account.primary_color);
+  const iconColor = isLight ? "rgba(34, 5, 12, 0.85)" : "rgba(255, 255, 255, 0.7)";
+  const isClickable = typeof onClick === "function";
 
   const formattedValue = isCreditOnly
     ? "—"
@@ -71,21 +75,38 @@ export const AccountCard = ({ account }) => {
   }
   const billMeta = billMetaParts.join(" • ");
 
+  const handleKeyDown = (event) => {
+    if (!isClickable) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onClick(account);
+    }
+  };
+
   return (
-    <StyledAccountCard color={account.primary_color}>
+    <StyledAccountCard
+      color={account.primary_color}
+      $clickable={isClickable}
+      onClick={isClickable ? () => onClick(account) : undefined}
+      role={isClickable ? "button" : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      onKeyDown={isClickable ? handleKeyDown : undefined}
+    >
       <CardTop>
-        <StyledCardTitle>
+        <StyledCardTitle $isLight={isLight}>
           {account.bank_name || (isCreditOnly ? "Cartão de Crédito" : "Conta Bancária")}
         </StyledCardTitle>
         {isCreditOnly ? (
-          <FaCreditCard style={{ color: "rgba(255, 255, 255, 0.7)", width: 22, height: 22 }} />
+          <FaCreditCard style={{ color: iconColor, width: 22, height: 22 }} />
         ) : (
-          <FaBuildingColumns style={{ color: "rgba(255, 255, 255, 0.7)", width: 22, height: 22 }} />
+          <FaBuildingColumns style={{ color: iconColor, width: 22, height: 22 }} />
         )}
       </CardTop>
       <CardBottom>
-        <BalanceLabel>Saldo Disponível</BalanceLabel>
-        <StyledBalance>{formattedValue}</StyledBalance>
+        <BalanceLabel $isLight={isLight}>Saldo Disponível</BalanceLabel>
+        <StyledBalance $isLight={isLight}>{formattedValue}</StyledBalance>
       </CardBottom>
       {creditCard && (
         <CreditBillBox>

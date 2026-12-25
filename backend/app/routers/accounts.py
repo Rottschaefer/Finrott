@@ -7,11 +7,13 @@ from app.database import get_session
 from app.feature_flags import FeatureFlag, require_feature
 from app.models import Account, Bank, CreditCard, PluggyItem, User, utc_now
 from app.schemas import (
+    _PLUGGY_ITEM_ID_RE,
     AccountCreate,
     AccountCreditCardSummary,
     AccountResponse,
     AccountsSyncResponse,
     AccountUpdate,
+    CreditItemCustomizationUpdate,
     PluggyConnectionCreate,
     PluggyConnectionResponse,
     PluggySyncErrorItem,
@@ -62,21 +64,64 @@ def pick_primary_account_id(accounts: list[Account]) -> int | None:
     return min(valid_ids) if valid_ids else None
 
 
+def _validate_pluggy_item_id_param(pluggy_item_id: str) -> str:
+    cleaned = pluggy_item_id.strip()
+    if not _PLUGGY_ITEM_ID_RE.match(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid pluggy_item_id format",
+        )
+    return cleaned
+
+
+def _get_account_credit_summary(
+    session: Session,
+    user_id: int,
+    account: Account,
+) -> AccountCreditCardSummary | None:
+    if not account.pluggy_item_id:
+        return None
+    sibling_accounts = list(
+        session.exec(
+            select(Account).where(
+                Account.user_id == user_id,
+                Account.pluggy_item_id == account.pluggy_item_id,
+            )
+        ).all()
+    )
+    if pick_primary_account_id(sibling_accounts) != account.id:
+        return None
+    item_cards = list(
+        session.exec(
+            select(CreditCard).where(
+                CreditCard.user_id == user_id,
+                CreditCard.pluggy_item_id == account.pluggy_item_id,
+            )
+        ).all()
+    )
+    return aggregate_credit_cards(item_cards)
+
+
 def build_account_response(
     account: Account,
     bank: Bank | None,
     *,
     credit_card: AccountCreditCardSummary | None = None,
 ) -> AccountResponse:
-    """Mescla dados da conta com os metadados visuais do banco sem sobrescrever `account.id`."""
+    """Mescla dados da conta com metadados do banco e aplica overrides personalizados."""
+    default_bank_name = account.bank_name
+    default_primary_color = bank.primary_color if bank else None
+    effective_name = account.custom_name or default_bank_name
+    effective_color = account.custom_primary_color or default_primary_color
+
     return AccountResponse(
         id=account.id,
         user_id=account.user_id,
-        bank_name=account.bank_name,
+        bank_name=effective_name,
         balance=account.balance,
         bank_id=account.bank_id,
         name=bank.name if bank else None,
-        primary_color=bank.primary_color if bank else None,
+        primary_color=effective_color,
         institution_url=bank.institution_url if bank else None,
         institution_image_url=bank.institution_image_url if bank else None,
         pluggy_account_id=account.pluggy_account_id,
@@ -84,6 +129,11 @@ def build_account_response(
         account_type="bank",
         account_subtype=account.account_subtype,
         card_key=f"account-{account.id}",
+        custom_name=account.custom_name,
+        custom_primary_color=account.custom_primary_color,
+        default_bank_name=default_bank_name,
+        default_primary_color=default_primary_color,
+        is_synced=bool(account.pluggy_item_id or account.pluggy_account_id),
         credit_card=credit_card,
         last_synced_at=account.last_synced_at,
         created_at=account.created_at,
@@ -99,19 +149,24 @@ def build_credit_only_account_response(
 ) -> AccountResponse:
     """Representa um item Pluggy apenas com cartão CREDIT (sem conta BANK e sem saldo falso)."""
     if len(cards) == 1:
-        display_name = cards[0].name or (bank.name if bank else "Cartão de Crédito")
+        default_name = cards[0].name or (bank.name if bank else "Cartão de Crédito")
     else:
-        display_name = f"{bank.name} - Cartões" if bank and bank.name else (cards[0].name or "Cartão de Crédito")
+        default_name = f"{bank.name} - Cartões" if bank and bank.name else (cards[0].name or "Cartão de Crédito")
+    default_color = bank.primary_color if bank else None
+    custom_name = next((card.custom_name for card in cards if card.custom_name), None)
+    custom_color = next((card.custom_primary_color for card in cards if card.custom_primary_color), None)
+    effective_name = custom_name or default_name
+    effective_color = custom_color or default_color
     synced_dates = [card.last_synced_at for card in cards if card.last_synced_at is not None]
 
     return AccountResponse(
         id=None,
         user_id=user_id,
-        bank_name=display_name,
+        bank_name=effective_name,
         balance=None,
         bank_id=bank.id if bank else cards[0].bank_id,
         name=bank.name if bank else None,
-        primary_color=bank.primary_color if bank else None,
+        primary_color=effective_color,
         institution_url=bank.institution_url if bank else None,
         institution_image_url=bank.institution_image_url if bank else None,
         pluggy_account_id=None,
@@ -119,6 +174,11 @@ def build_credit_only_account_response(
         account_type="credit_only",
         account_subtype="CREDIT_CARD",
         card_key=f"credit-item-{pluggy_item_id}",
+        custom_name=custom_name,
+        custom_primary_color=custom_color,
+        default_bank_name=default_name,
+        default_primary_color=default_color,
+        is_synced=True,
         credit_card=aggregate_credit_cards(cards),
         last_synced_at=max(synced_dates) if synced_dates else None,
         created_at=min(card.created_at for card in cards),
@@ -405,6 +465,97 @@ def delete_connection(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.put("/credit-items/{pluggy_item_id}", response_model=AccountResponse)
+@router.patch("/credit-items/{pluggy_item_id}", response_model=AccountResponse, include_in_schema=False)
+def update_credit_only_item(
+    pluggy_item_id: str,
+    payload: CreditItemCustomizationUpdate,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> AccountResponse:
+    """Personaliza ou restaura nome/cor de exibição de um cartão `credit_only` do usuário."""
+    clean_item_id = _validate_pluggy_item_id_param(pluggy_item_id)
+    cards = list(
+        session.exec(
+            select(CreditCard)
+            .where(
+                CreditCard.user_id == current_user.id,
+                CreditCard.pluggy_item_id == clean_item_id,
+            )
+            .order_by(CreditCard.id)
+        ).all()
+    )
+    if not cards:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Credit card item not found")
+
+    now = utc_now()
+    for card in cards:
+        if payload.reset_customization:
+            card.custom_name = None
+            card.custom_primary_color = None
+        else:
+            if "custom_name" in payload.model_fields_set:
+                card.custom_name = payload.custom_name
+            if "custom_primary_color" in payload.model_fields_set:
+                card.custom_primary_color = payload.custom_primary_color
+        card.updated_at = now
+        session.add(card)
+
+    session.commit()
+    for card in cards:
+        session.refresh(card)
+
+    bank = session.get(Bank, cards[0].bank_id) if cards[0].bank_id else None
+    return build_credit_only_account_response(
+        user_id=current_user.id,
+        pluggy_item_id=clean_item_id,
+        cards=cards,
+        bank=bank,
+    )
+
+
+@router.delete("/credit-items/{pluggy_item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_credit_only_item(
+    pluggy_item_id: str,
+    session: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    """Remove os cartões `CREDIT` (e a conexão Pluggy se não houver conta `BANK` vinculada)."""
+    clean_item_id = _validate_pluggy_item_id_param(pluggy_item_id)
+    cards = list(
+        session.exec(
+            select(CreditCard).where(
+                CreditCard.user_id == current_user.id,
+                CreditCard.pluggy_item_id == clean_item_id,
+            )
+        ).all()
+    )
+    if not cards:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Credit card item not found")
+
+    for card in cards:
+        session.delete(card)
+
+    remaining_accounts = session.exec(
+        select(Account).where(
+            Account.user_id == current_user.id,
+            Account.pluggy_item_id == clean_item_id,
+        )
+    ).all()
+    if not remaining_accounts:
+        conns = session.exec(
+            select(PluggyItem).where(
+                PluggyItem.user_id == current_user.id,
+                PluggyItem.pluggy_item_id == clean_item_id,
+            )
+        ).all()
+        for conn in conns:
+            session.delete(conn)
+
+    session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/{account_id}", response_model=AccountResponse)
 def get_account(
     account_id: int,
@@ -413,26 +564,7 @@ def get_account(
 ) -> AccountResponse:
     account = get_owned_account(session, account_id, current_user.id)
     bank = session.get(Bank, account.bank_id) if account.bank_id else None
-    credit_summary: AccountCreditCardSummary | None = None
-    if account.pluggy_item_id:
-        sibling_accounts = list(
-            session.exec(
-                select(Account).where(
-                    Account.user_id == current_user.id,
-                    Account.pluggy_item_id == account.pluggy_item_id,
-                )
-            ).all()
-        )
-        if pick_primary_account_id(sibling_accounts) == account.id:
-            item_cards = list(
-                session.exec(
-                    select(CreditCard).where(
-                        CreditCard.user_id == current_user.id,
-                        CreditCard.pluggy_item_id == account.pluggy_item_id,
-                    )
-                ).all()
-            )
-            credit_summary = aggregate_credit_cards(item_cards)
+    credit_summary = _get_account_credit_summary(session, current_user.id, account)
     return build_account_response(account, bank, credit_card=credit_summary)
 
 
@@ -491,11 +623,21 @@ def update_account(
     elif account.bank_id:
         bank = session.get(Bank, account.bank_id)
 
+    if payload.reset_customization:
+        account.custom_name = None
+        account.custom_primary_color = None
+    else:
+        if "custom_name" in payload.model_fields_set:
+            account.custom_name = payload.custom_name
+        if "custom_primary_color" in payload.model_fields_set:
+            account.custom_primary_color = payload.custom_primary_color
+
     account.updated_at = utc_now()
     session.add(account)
     session.commit()
     session.refresh(account)
-    return build_account_response(account, bank)
+    credit_summary = _get_account_credit_summary(session, current_user.id, account)
+    return build_account_response(account, bank, credit_card=credit_summary)
 
 
 @router.delete("/{account_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -505,6 +647,34 @@ def delete_account(
     current_user: User = Depends(get_current_user),
 ) -> Response:
     account = get_owned_account(session, account_id, current_user.id)
+    pluggy_item_id = account.pluggy_item_id
     session.delete(account)
+    session.flush()
+
+    if pluggy_item_id:
+        remaining_accounts = session.exec(
+            select(Account).where(
+                Account.user_id == current_user.id,
+                Account.pluggy_item_id == pluggy_item_id,
+            )
+        ).all()
+        if not remaining_accounts:
+            linked_cards = session.exec(
+                select(CreditCard).where(
+                    CreditCard.user_id == current_user.id,
+                    CreditCard.pluggy_item_id == pluggy_item_id,
+                )
+            ).all()
+            for card in linked_cards:
+                session.delete(card)
+            linked_conns = session.exec(
+                select(PluggyItem).where(
+                    PluggyItem.user_id == current_user.id,
+                    PluggyItem.pluggy_item_id == pluggy_item_id,
+                )
+            ).all()
+            for conn in linked_conns:
+                session.delete(conn)
+
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

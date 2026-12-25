@@ -18,6 +18,7 @@ import {
 } from "./StyledAccountsPage";
 import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
 import { AddAccountPopUp } from "../../Components/PopUps/AddAccountPopUp/AddAccountPopUp";
+import { EditAccountPopUp } from "../../Components/PopUps/EditAccountPopUp/EditAccountPopUp";
 import { Loading } from "../../Components/Loading/Loading";
 import { getStoredToken } from "../../utils/tokenStorage";
 import { FaBuildingColumns } from "react-icons/fa6";
@@ -33,6 +34,7 @@ export const AccountsPage = () => {
   const [accounts, setAccounts] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showAddAccountPopUp, setShowAddAccountPopUp] = useState(false);
+  const [editingAccount, setEditingAccount] = useState(null);
   const [updatePage, setUpdatePage] = useState(false);
   const token = getStoredToken();
 
@@ -120,6 +122,7 @@ export const AccountsPage = () => {
             <AccountCard
               key={account.card_key || account.id || index}
               account={account}
+              onClick={() => setEditingAccount(account)}
             />
           ))}
         </AccountsGrid>
@@ -135,6 +138,15 @@ export const AccountsPage = () => {
           setUpdatePage={setUpdatePage}
           setShowAddAccountPopUp={setShowAddAccountPopUp}
           token={token}
+        />
+      )}
+
+      {editingAccount && (
+        <EditAccountPopUp
+          account={editingAccount}
+          token={token}
+          setUpdatePage={setUpdatePage}
+          onClose={() => setEditingAccount(null)}
         />
       )}
     </StyledSummaryPage>

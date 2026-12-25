@@ -21,6 +21,18 @@ def normalize_hex_color(value: str | None) -> str | None:
     return cleaned
 
 
+def normalize_custom_name(value: str | None) -> str | None:
+    """Normaliza nome personalizado de conta/cartão (vazio vira None; máximo 120 caracteres)."""
+    if value is None:
+        return None
+    cleaned = " ".join(value.strip().split())
+    if not cleaned:
+        return None
+    if len(cleaned) > 120:
+        raise ValueError("custom_name deve ter no máximo 120 caracteres")
+    return cleaned
+
+
 def unwrap_key(data: Any, key: str) -> Any:
     """Aceita tanto o formato com wrapper do Rails (`{key: {...}}`) quanto JSON direto."""
     if isinstance(data, dict) and key in data and isinstance(data[key], dict):
@@ -136,16 +148,46 @@ class AccountUpdate(BaseModel):
     balance: float | None = None
     primary_color: str | None = None
     bank_id: int | None = None
+    custom_name: str | None = None
+    custom_primary_color: str | None = None
+    reset_customization: bool = False
 
-    @field_validator("primary_color")
+    @field_validator("primary_color", "custom_primary_color")
     @classmethod
     def validate_primary_color(cls, value: str | None) -> str | None:
         return normalize_hex_color(value)
+
+    @field_validator("custom_name")
+    @classmethod
+    def validate_custom_name(cls, value: str | None) -> str | None:
+        return normalize_custom_name(value)
 
     @model_validator(mode="before")
     @classmethod
     def unwrap_account(cls, data: Any) -> Any:
         return unwrap_key(data, "account")
+
+
+class CreditItemCustomizationUpdate(BaseModel):
+    custom_name: str | None = None
+    custom_primary_color: str | None = None
+    reset_customization: bool = False
+
+    @field_validator("custom_primary_color")
+    @classmethod
+    def validate_primary_color(cls, value: str | None) -> str | None:
+        return normalize_hex_color(value)
+
+    @field_validator("custom_name")
+    @classmethod
+    def validate_custom_name(cls, value: str | None) -> str | None:
+        return normalize_custom_name(value)
+
+    @model_validator(mode="before")
+    @classmethod
+    def unwrap_credit_item(cls, data: Any) -> Any:
+        unwrapped = unwrap_key(data, "credit_card")
+        return unwrap_key(unwrapped, "account")
 
 
 class AccountCreditCardSummary(BaseModel):
@@ -172,6 +214,11 @@ class AccountResponse(BaseModel):
     account_type: Literal["bank", "credit_only"] = "bank"
     account_subtype: str | None = None
     card_key: str | None = None
+    custom_name: str | None = None
+    custom_primary_color: str | None = None
+    default_bank_name: str | None = None
+    default_primary_color: str | None = None
+    is_synced: bool = False
     credit_card: AccountCreditCardSummary | None = None
     last_synced_at: datetime | None = None
     created_at: datetime

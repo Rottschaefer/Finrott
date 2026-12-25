@@ -1244,3 +1244,325 @@ def test_pluggy_security_hardening_item_id_pagination_and_defensive_parsing(
         assert accounts[0]["credit_card"]["balance"] == 0.0
     finally:
         app.dependency_overrides.pop(get_pluggy_client, None)
+
+
+# ==========================================
+# Account & Credit-Only Customization (Issue #84)
+# ==========================================
+
+
+def test_synced_account_customization_persists_across_sync_and_resets(
+    client: TestClient,
+    session: Session,
+) -> None:
+    user_id, token = register_user(client, "custom-sync@finrott.com")
+    headers = {"Authorization": token}
+    set_feature_flag(session, user_id, FeatureFlag.PLUGGY_SYNC, True)
+
+    state = {"balance": 2450.5, "bill": 1280.9}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/auth":
+            return httpx.Response(200, json={"apiKey": "key-custom"})
+        if request.url.path == "/items/item-main":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "item-main",
+                    "connector": {"id": 212, "name": "Nubank", "primaryColor": "#820AD1"},
+                },
+            )
+        if request.url.path == "/accounts":
+            return httpx.Response(
+                200,
+                json={
+                    "page": 1,
+                    "totalPages": 1,
+                    "results": [
+                        {
+                            "id": "nu-bank-1",
+                            "type": "BANK",
+                            "subtype": "CHECKING_ACCOUNT",
+                            "name": "Conta Corrente",
+                            "balance": state["balance"],
+                        },
+                        {
+                            "id": "nu-card-1",
+                            "type": "CREDIT",
+                            "subtype": "CREDIT_CARD",
+                            "name": "Cartão Nubank",
+                            "balance": state["bill"],
+                            "creditData": {
+                                "creditLimit": 8000.0,
+                                "balanceDueDate": "2027-01-07T00:00:00.000Z",
+                            },
+                        },
+                    ],
+                },
+            )
+        return httpx.Response(404, json={})
+
+    fake_client = PluggyClient("cid", "secret", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    app.dependency_overrides[get_pluggy_client] = lambda: fake_client
+
+    try:
+        conn = client.post("/accounts/connections", json={"pluggy_item_id": "item-main"}, headers=headers)
+        assert conn.status_code == 201
+
+        accounts = client.get("/accounts", headers=headers).json()
+        assert len(accounts) == 1
+        nu = accounts[0]
+        assert nu["is_synced"] is True
+        assert nu["default_bank_name"] == "Nubank - Conta Corrente"
+        assert nu["default_primary_color"] == "820AD1"
+
+        # Personaliza nome e cor sem alterar saldo
+        upd = client.put(
+            f"/accounts/{nu['id']}",
+            json={"account": {"custom_name": "Meu Roxinho", "custom_primary_color": "#F4F4F5"}},
+            headers=headers,
+        )
+        assert upd.status_code == 200
+        upd_body = upd.json()
+        assert upd_body["bank_name"] == "Meu Roxinho"
+        assert upd_body["primary_color"] == "F4F4F5"
+        assert upd_body["custom_name"] == "Meu Roxinho"
+        assert upd_body["custom_primary_color"] == "F4F4F5"
+        assert upd_body["default_bank_name"] == "Nubank - Conta Corrente"
+        assert upd_body["default_primary_color"] == "820AD1"
+        assert upd_body["credit_card"]["balance"] == 1280.9
+
+        # Novo sync atualiza saldo e fatura, preservando overrides personalizados
+        state["balance"] = 3100.0
+        state["bill"] = 1500.0
+        sync_res = client.post("/accounts/sync", headers=headers)
+        assert sync_res.status_code == 200
+        synced_nu = sync_res.json()["accounts"][0]
+        assert synced_nu["balance"] == 3100.0
+        assert synced_nu["credit_card"]["balance"] == 1500.0
+        assert synced_nu["bank_name"] == "Meu Roxinho"
+        assert synced_nu["primary_color"] == "F4F4F5"
+
+        # Reset restaura nome e cor originais da Pluggy
+        reset_res = client.put(
+            f"/accounts/{nu['id']}",
+            json={"account": {"reset_customization": True}},
+            headers=headers,
+        )
+        assert reset_res.status_code == 200
+        reset_body = reset_res.json()
+        assert reset_body["bank_name"] == "Nubank - Conta Corrente"
+        assert reset_body["primary_color"] == "820AD1"
+        assert reset_body["custom_name"] is None
+        assert reset_body["custom_primary_color"] is None
+
+        # Excluir conta sincronizada remove também CreditCards e PluggyItem (sem ressurreição)
+        del_res = client.delete(f"/accounts/{nu['id']}", headers=headers)
+        assert del_res.status_code == 204
+        assert client.get("/accounts", headers=headers).json() == []
+        assert session.exec(select(CreditCard).where(CreditCard.user_id == user_id)).all() == []
+        assert session.exec(select(PluggyItem).where(PluggyItem.user_id == user_id)).all() == []
+    finally:
+        app.dependency_overrides.pop(get_pluggy_client, None)
+
+
+def test_credit_only_customization_reset_delete_and_security(
+    client: TestClient,
+    session: Session,
+) -> None:
+    user_a_id, token_a = register_user(client, "co-custom-a@finrott.com")
+    user_b_id, token_b = register_user(client, "co-custom-b@finrott.com")
+    headers_a = {"Authorization": token_a}
+    headers_b = {"Authorization": token_b}
+    set_feature_flag(session, user_a_id, FeatureFlag.PLUGGY_SYNC, True)
+    set_feature_flag(session, user_b_id, FeatureFlag.PLUGGY_SYNC, True)
+
+    state = {"bill": 750.0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/auth":
+            return httpx.Response(200, json={"apiKey": "key-coc"})
+        if request.url.path == "/items/item-card-only":
+            return httpx.Response(
+                200,
+                json={
+                    "id": "item-card-only",
+                    "connector": {"id": 999, "name": "XP Cartão", "primaryColor": "#1E1E1E"},
+                },
+            )
+        if request.url.path == "/accounts":
+            return httpx.Response(
+                200,
+                json={
+                    "page": 1,
+                    "totalPages": 1,
+                    "results": [
+                        {
+                            "id": "xp-card-1",
+                            "type": "CREDIT",
+                            "subtype": "CREDIT_CARD",
+                            "name": "XP Visa Infinite",
+                            "balance": state["bill"],
+                            "creditData": {"creditLimit": 12000.0},
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404, json={})
+
+    fake_client = PluggyClient("cid", "secret", http_client=httpx.Client(transport=httpx.MockTransport(handler)))
+    app.dependency_overrides[get_pluggy_client] = lambda: fake_client
+
+    try:
+        assert (
+            client.post("/accounts/connections", json={"pluggy_item_id": "item-card-only"}, headers=headers_a).status_code
+            == 201
+        )
+
+        # Validação de ID e cor
+        assert (
+            client.put(
+                "/accounts/credit-items/bad!id",
+                json={"custom_name": "X"},
+                headers=headers_a,
+            ).status_code
+            == 422
+        )
+        assert client.delete("/accounts/credit-items/bad!id", headers=headers_a).status_code == 422
+        assert (
+            client.put(
+                "/accounts/credit-items/item-card-only",
+                json={"custom_primary_color": "FFF; color: red"},
+                headers=headers_a,
+            ).status_code
+            == 422
+        )
+
+        # Anti-IDOR: usuário B não edita nem exclui credit-item de A
+        assert (
+            client.put(
+                "/accounts/credit-items/item-card-only",
+                json={"custom_name": "Hack"},
+                headers=headers_b,
+            ).status_code
+            == 404
+        )
+        assert client.delete("/accounts/credit-items/item-card-only", headers=headers_b).status_code == 404
+
+        # Personalização válida
+        upd = client.put(
+            "/accounts/credit-items/item-card-only",
+            json={"custom_name": "XP Branco", "custom_primary_color": "#F4F4F5"},
+            headers=headers_a,
+        )
+        assert upd.status_code == 200
+        body = upd.json()
+        assert body["account_type"] == "credit_only"
+        assert body["bank_name"] == "XP Branco"
+        assert body["primary_color"] == "F4F4F5"
+        assert body["balance"] is None
+        assert body["is_synced"] is True
+
+        # Re-sync preserva personalização e atualiza fatura
+        state["bill"] = 920.0
+        sync_res = client.post("/accounts/sync", headers=headers_a)
+        assert sync_res.status_code == 200
+        synced_card = sync_res.json()["accounts"][0]
+        assert synced_card["bank_name"] == "XP Branco"
+        assert synced_card["primary_color"] == "F4F4F5"
+        assert synced_card["credit_card"]["balance"] == 920.0
+
+        # Reset restaura padrão da Pluggy
+        reset = client.put(
+            "/accounts/credit-items/item-card-only",
+            json={"reset_customization": True},
+            headers=headers_a,
+        )
+        assert reset.status_code == 200
+        assert reset.json()["primary_color"] == "1E1E1E"
+        assert reset.json()["custom_name"] is None
+        assert reset.json()["custom_primary_color"] is None
+
+        # Delete remove CreditCards + PluggyItem
+        assert client.delete("/accounts/credit-items/item-card-only", headers=headers_a).status_code == 204
+        assert client.get("/accounts", headers=headers_a).json() == []
+        assert session.exec(select(CreditCard).where(CreditCard.user_id == user_a_id)).all() == []
+        assert session.exec(select(PluggyItem).where(PluggyItem.user_id == user_a_id)).all() == []
+    finally:
+        app.dependency_overrides.pop(get_pluggy_client, None)
+
+
+def test_alembic_migration_0004_account_customization_upgrade_downgrade(tmp_path: Path) -> None:
+    db_file = tmp_path / "customization_migration.db"
+    conn = sqlite3.connect(db_file)
+    try:
+        conn.execute(
+            """
+            CREATE TABLE accounts (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                bank_name VARCHAR,
+                balance FLOAT,
+                bank_id INTEGER,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE fixed_transactions (
+                id INTEGER PRIMARY KEY,
+                user_id VARCHAR,
+                category VARCHAR,
+                description VARCHAR,
+                amount FLOAT,
+                date VARCHAR,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO accounts (id, user_id, bank_name, balance, bank_id, created_at, updated_at)
+            VALUES (1, 10, 'Manual', 100.0, NULL, '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    alembic_cfg = Config(str(backend_dir / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    alembic_cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db_file}")
+
+    command.upgrade(alembic_cfg, "head")
+    conn = sqlite3.connect(db_file)
+    try:
+        acc_cols = {row[1] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+        cc_cols = {row[1] for row in conn.execute("PRAGMA table_info(credit_cards)").fetchall()}
+        assert {"custom_name", "custom_primary_color"}.issubset(acc_cols)
+        assert {"custom_name", "custom_primary_color"}.issubset(cc_cols)
+    finally:
+        conn.close()
+
+    # Idempotente
+    command.upgrade(alembic_cfg, "head")
+
+    command.downgrade(alembic_cfg, "0003_credit_cards")
+    conn = sqlite3.connect(db_file)
+    try:
+        acc_cols_down = {row[1] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()}
+        cc_cols_down = {row[1] for row in conn.execute("PRAGMA table_info(credit_cards)").fetchall()}
+        assert "custom_name" not in acc_cols_down
+        assert "custom_primary_color" not in acc_cols_down
+        assert "custom_name" not in cc_cols_down
+        assert "custom_primary_color" not in cc_cols_down
+        rows_down = conn.execute("SELECT id, bank_name, balance FROM accounts").fetchall()
+        assert rows_down == [(1, "Manual", 100.0)]
+    finally:
+        conn.close()
+
+    command.upgrade(alembic_cfg, "head")
