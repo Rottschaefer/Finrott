@@ -54,6 +54,8 @@ class Account(SQLModel, table=True):
     pluggy_account_id: str | None = Field(default=None, index=True)
     pluggy_item_id: str | None = Field(default=None, index=True)
     account_subtype: str | None = None
+    custom_name: str | None = None
+    custom_primary_color: str | None = None
     last_synced_at: NaiveDatetime | None = None
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)
@@ -78,6 +80,8 @@ class CreditCard(SQLModel, table=True):
     available_credit_limit: float | None = None
     balance_due_date: DateType | None = None
     balance_close_date: DateType | None = None
+    custom_name: str | None = None
+    custom_primary_color: str | None = None
     last_synced_at: NaiveDatetime | None = None
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)

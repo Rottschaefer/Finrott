@@ -117,3 +117,54 @@ def test_accounts_user_isolation_and_banks_crud(client: TestClient) -> None:
     )
     assert short_hex.status_code == 201
     assert short_hex.json()["primary_color"] == "abc"
+
+
+def test_account_custom_name_and_color_override_and_validation(client: TestClient) -> None:
+    token = register_user(client, "custom@finrott.com")
+    headers = {"Authorization": token}
+
+    created = client.post(
+        "/accounts",
+        json={"account": {"bank_name": "Banco Original", "balance": 500.0, "primary_color": "820AD1"}},
+        headers=headers,
+    )
+    assert created.status_code == 201
+    account = created.json()
+    bank_id = account["bank_id"]
+
+    # Validação rejeita CSS injection e nome > 120 chars
+    assert (
+        client.put(
+            f"/accounts/{account['id']}",
+            json={"account": {"custom_primary_color": "820AD1; color: red"}},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            f"/accounts/{account['id']}",
+            json={"account": {"custom_name": "A" * 121}},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    # Atualiza overrides sem alterar `banks` compartilhada
+    updated = client.put(
+        f"/accounts/{account['id']}",
+        json={"account": {"custom_name": "Meu Banco", "custom_primary_color": "#F4F4F5"}},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    data = updated.json()
+    assert data["bank_name"] == "Meu Banco"
+    assert data["primary_color"] == "F4F4F5"
+    assert data["custom_name"] == "Meu Banco"
+    assert data["custom_primary_color"] == "F4F4F5"
+    assert data["default_bank_name"] == "Banco Original"
+    assert data["default_primary_color"] == "820AD1"
+    assert data["is_synced"] is False
+
+    shared_bank = client.get(f"/banks/{bank_id}", headers=headers).json()
+    assert shared_bank["primary_color"] == "820AD1"

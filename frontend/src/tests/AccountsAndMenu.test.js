@@ -249,6 +249,220 @@ describe("AccountsPage, Menu, and CategoryTransactionsCard", () => {
       const computedBg = window.getComputedStyle(cardEl).backgroundImage;
       expect(computedBg).not.toContain("evil");
     });
+
+    it("opens EditAccountPopUp on synced card click, saves custom name/color without balance input, and resets", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      const syncedAccount = {
+        id: 1,
+        card_key: "account-1",
+        account_type: "bank",
+        bank_name: "Nu Pagamentos S.A.",
+        default_bank_name: "Nu Pagamentos S.A.",
+        primary_color: "EF294B",
+        default_primary_color: "EF294B",
+        balance: 2450.5,
+        is_synced: true,
+        pluggy_item_id: "item-nu",
+        credit_card: {
+          balance: 1280.9,
+          credit_limit: 8000,
+          due_date: "2027-01-07",
+          card_count: 1,
+        },
+      };
+      axios.get.mockResolvedValue({ data: [syncedAccount] });
+      axios.put.mockResolvedValue({
+        data: { ...syncedAccount, bank_name: "Nubank", primary_color: "F4F4F5" },
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(await screen.findByText("Nu Pagamentos S.A."));
+      expect(await screen.findByText("Editar Conta")).toBeInTheDocument();
+      // Não deve permitir editar saldo
+      expect(screen.queryByLabelText(/saldo/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Saldo atualizado pela Pluggy/i)).toBeInTheDocument();
+      expect(screen.getByLabelText("Cor livre")).toBeInTheDocument();
+
+      const nameInput = screen.getByLabelText("Nome de Exibição");
+      fireEvent.change(nameInput, { target: { value: "Nubank" } });
+      fireEvent.click(screen.getByTitle("Branco / Claro"));
+      fireEvent.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+      await waitFor(() => {
+        expect(axios.put).toHaveBeenCalledWith(
+          expect.stringMatching(/\/accounts\/1$/),
+          {
+            account: {
+              custom_name: "Nubank",
+              custom_primary_color: "F4F4F5",
+            },
+          },
+          { headers: { Authorization: "valid-jwt" } }
+        );
+      });
+
+      // Reabre e clica em Restaurar padrão
+      fireEvent.click(await screen.findByText("Nu Pagamentos S.A."));
+      fireEvent.click(await screen.findByRole("button", { name: "Restaurar" }));
+      await waitFor(() => {
+        expect(axios.put).toHaveBeenCalledWith(
+          expect.stringMatching(/\/accounts\/1$/),
+          { account: { reset_customization: true } },
+          { headers: { Authorization: "valid-jwt" } }
+        );
+      });
+    });
+
+    it("applies dark contrast text on light card backgrounds (Branco and Amarelo BB)", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          {
+            id: 1,
+            card_key: "account-1",
+            account_type: "bank",
+            bank_name: "Banco Branco",
+            balance: 100,
+            primary_color: "F4F4F5",
+          },
+          {
+            id: 2,
+            card_key: "account-2",
+            account_type: "bank",
+            bank_name: "Banco Amarelo",
+            balance: 200,
+            primary_color: "EAB308",
+          },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      const whiteTitle = await screen.findByText("Banco Branco");
+      const yellowTitle = screen.getByText("Banco Amarelo");
+      expect(window.getComputedStyle(whiteTitle).color).toBe("rgb(34, 5, 12)");
+      expect(window.getComputedStyle(yellowTitle).color).toBe("rgb(34, 5, 12)");
+    });
+
+    it("customizes and deletes a credit_only card via /accounts/credit-items endpoints", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      const cardOnly = {
+        id: null,
+        card_key: "credit-item-xp-1",
+        account_type: "credit_only",
+        bank_name: "XP Visa Infinite",
+        primary_color: "1E1E1E",
+        balance: null,
+        is_synced: true,
+        pluggy_item_id: "xp-1",
+        credit_card: { balance: 750, credit_limit: 12000, due_date: "2027-01-12" },
+      };
+      axios.get.mockResolvedValue({ data: [cardOnly] });
+      axios.put.mockResolvedValueOnce({ data: { ...cardOnly, bank_name: "Cartão XP", primary_color: "123456" } });
+      axios.delete.mockResolvedValueOnce({});
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(await screen.findByText("XP Visa Infinite"));
+      expect(await screen.findByText("Editar Cartão")).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText("Nome de Exibição"), {
+        target: { value: "Cartão XP" },
+      });
+      fireEvent.change(screen.getByLabelText("Cor livre"), {
+        target: { value: "#123456" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+
+      await waitFor(() => {
+        expect(axios.put).toHaveBeenCalledWith(
+          expect.stringMatching(/\/accounts\/credit-items\/xp-1$/),
+          {
+            credit_card: {
+              custom_name: "Cartão XP",
+              custom_primary_color: "123456",
+            },
+          },
+          { headers: { Authorization: "valid-jwt" } }
+        );
+      });
+
+      // Confirmação inline e exclusão
+      fireEvent.click(await screen.findByText("XP Visa Infinite"));
+      fireEvent.click(await screen.findByRole("button", { name: /Excluir/i }));
+      expect(screen.getByText("Confirmar exclusão?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Sim, Excluir" }));
+
+      await waitFor(() => {
+        expect(axios.delete).toHaveBeenCalledWith(
+          expect.stringMatching(/\/accounts\/credit-items\/xp-1$/),
+          { headers: { Authorization: "valid-jwt" } }
+        );
+      });
+    });
+
+    it("handles manual account validation, cancel delete, and confirmed delete without Restaurar button", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValue({
+        data: [
+          {
+            id: 7,
+            card_key: "account-7",
+            account_type: "bank",
+            bank_name: "Carteira Local",
+            balance: 250,
+            primary_color: "631027",
+            is_synced: false,
+          },
+        ],
+      });
+      axios.delete.mockResolvedValueOnce({});
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(await screen.findByText("Carteira Local"));
+      expect(await screen.findByText("Editar Conta")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Restaurar" })).not.toBeInTheDocument();
+
+      // Rejeita nome vazio
+      fireEvent.change(screen.getByLabelText("Nome de Exibição"), { target: { value: "   " } });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar Alterações" }));
+      expect(await screen.findByText("Informe um nome de exibição.")).toBeInTheDocument();
+
+      // Cancela exclusão
+      fireEvent.click(screen.getByRole("button", { name: /Excluir/i }));
+      expect(screen.getByText("Confirmar exclusão?")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      expect(screen.queryByText("Confirmar exclusão?")).not.toBeInTheDocument();
+      expect(axios.delete).not.toHaveBeenCalled();
+
+      // Confirma exclusão
+      fireEvent.click(screen.getByRole("button", { name: /Excluir/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Sim, Excluir" }));
+      await waitFor(() => {
+        expect(axios.delete).toHaveBeenCalledWith(
+          expect.stringMatching(/\/accounts\/7$/),
+          { headers: { Authorization: "valid-jwt" } }
+        );
+      });
+    });
   });
 
   describe("Menu", () => {
