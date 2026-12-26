@@ -34,7 +34,7 @@ EXPECTED_FKS = {
 def register_user(client: TestClient, email: str) -> tuple[int, str]:
     res = client.post(
         "/users",
-        json={"user": {"name": "Tester", "email": email, "password": "123456"}},
+        json={"user": {"name": "Tester", "email": email, "password": "password123"}},
     )
     assert res.status_code == 201
     data = res.json()

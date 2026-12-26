@@ -1,6 +1,6 @@
 import axios from "axios";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { signUp, logIn, logInWithToken } from "../Requests/userRequests";
+import { signUp, logIn, logInWithToken, formatAuthError } from "../Requests/userRequests";
 import {
   getAmountsPerCategory,
   getTransactionsPerCategory,
@@ -32,37 +32,81 @@ describe("Requests, Coordinator and Category Helpers", () => {
   });
 
   describe("userRequests", () => {
-    it("signUp stores token on success and throws on error", async () => {
+    it("signUp stores token on success and throws friendly errors on failure", async () => {
       axios.post.mockResolvedValueOnce({ data: { token: "jwt-signup", name: "Edu" } });
 
-      const res = await signUp({ user: { name: "Edu", email: "edu@test.com", password: "123" } });
+      const res = await signUp({ user: { name: "Edu", email: "edu@test.com", password: "password123" } });
       expect(res.data.token).toBe("jwt-signup");
       expect(JSON.parse(localStorage.getItem("token"))).toBe("jwt-signup");
 
-      axios.post.mockRejectedValueOnce({ response: { data: "Email duplicado" } });
-      await expect(signUp({ user: {} })).rejects.toThrow("Email duplicado");
+      axios.post.mockRejectedValueOnce({ response: { status: 422, data: { detail: ["Email já está em uso"] } } });
+      await expect(signUp({ user: {} })).rejects.toThrow("Email já está em uso");
+
+      axios.post.mockRejectedValueOnce({
+        response: {
+          status: 422,
+          data: { detail: [{ loc: ["body", "password"], msg: "Value error, A senha deve ter no mínimo 8 caracteres." }] },
+        },
+      });
+      await expect(signUp({ user: {} })).rejects.toThrow("A senha deve ter no mínimo 8 caracteres.");
     });
 
-    it("logIn stores token on success and throws on error", async () => {
+    it("logIn stores token on success and maps 401/429/network errors without leaking AxiosError", async () => {
       axios.post.mockResolvedValueOnce({ data: { token: "jwt-login", id: 1 } });
 
-      const data = await logIn({ auth: { email: "edu@test.com", password: "123" } });
+      const data = await logIn({ auth: { email: "edu@test.com", password: "password123" } });
       expect(data.token).toBe("jwt-login");
       expect(JSON.parse(localStorage.getItem("token"))).toBe("jwt-login");
 
-      axios.post.mockRejectedValueOnce("Invalid credentials");
-      await expect(logIn({ auth: {} })).rejects.toThrow();
+      axios.post.mockRejectedValueOnce({
+        message: "AxiosError: Request failed with status code 401",
+        response: { status: 401, data: { detail: { message: "Incorrect email or password" } } },
+      });
+      await expect(logIn({ auth: {} })).rejects.toThrow("E-mail ou senha incorretos.");
+
+      axios.post.mockRejectedValueOnce({
+        response: { status: 429, data: { detail: "Too many requests" } },
+      });
+      await expect(logIn({ auth: {} })).rejects.toThrow(
+        "Muitas tentativas seguidas. Aguarde um momento e tente novamente."
+      );
+
+      axios.post.mockRejectedValueOnce({
+        code: "ERR_NETWORK",
+        message: "Network Error",
+      });
+      await expect(logIn({ auth: {} })).rejects.toThrow(
+        "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."
+      );
     });
 
-    it("logInWithToken refreshes token on success and throws on error", async () => {
+    it("logInWithToken refreshes token on success and maps errors on failure", async () => {
       axios.post.mockResolvedValueOnce({ data: { token: "jwt-refreshed" } });
 
       const data = await logInWithToken({ headers: { Authorization: "old-jwt" } });
       expect(data.token).toBe("jwt-refreshed");
       expect(JSON.parse(localStorage.getItem("token"))).toBe("jwt-refreshed");
 
-      axios.post.mockRejectedValueOnce("Unauthorized");
-      await expect(logInWithToken({})).rejects.toThrow();
+      axios.post.mockRejectedValueOnce({ response: { status: 401 } });
+      await expect(logInWithToken({})).rejects.toThrow("Sua sessão expirou. Faça login novamente.");
+    });
+
+    it("formatAuthError maps 422 email/name, 5xx, and fallback messages", () => {
+      expect(
+        formatAuthError({ response: { status: 422, data: { detail: [{ loc: ["body", "email"], msg: "invalid" }] } } }, "signup")
+      ).toBe("Formato de e-mail inválido.");
+      expect(
+        formatAuthError({ response: { status: 422, data: { detail: [{ loc: ["body", "name"], msg: "too short" }] } } }, "signup")
+      ).toBe("O seu nome precisa ter no mínimo 2 caracteres.");
+      expect(
+        formatAuthError({ response: { status: 503, data: {} } }, "login")
+      ).toBe("Serviço temporariamente indisponível. Tente novamente em instantes.");
+      expect(formatAuthError(new Error("AxiosError: boom"), "signup")).toBe(
+        "Erro ao realizar cadastro. Tente novamente."
+      );
+      expect(formatAuthError(new Error("AxiosError: boom"), "login")).toBe(
+        "Erro ao fazer login. Tente novamente."
+      );
     });
   });
 

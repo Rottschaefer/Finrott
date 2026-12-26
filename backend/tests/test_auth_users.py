@@ -46,9 +46,10 @@ def test_signup_and_login_flow(client: TestClient) -> None:
     # 2. E-mail duplicado (case-insensitive) deve retornar 422
     dup_res = client.post(
         "/users",
-        json={"user": {"name": "Outro", "email": "eduardo@finrott.com", "password": "123"}},
+        json={"user": {"name": "Outro", "email": "eduardo@finrott.com", "password": "senha456"}},
     )
     assert dup_res.status_code == 422
+    assert dup_res.json()["detail"] == ["Email já está em uso"]
 
     # 3. Login com senha ({ auth: {...} })
     login_res = client.post(
@@ -100,6 +101,45 @@ def test_legacy_rails_bcrypt_and_raw_jwt_compatibility(
     me_res = client.get("/users/me", headers={"Authorization": legacy_jwt})
     assert me_res.status_code == 200
     assert me_res.json()["name"] == "Usuário Legado"
+
+
+def test_signup_password_and_name_policy_and_legacy_short_password_login(
+    client: TestClient,
+    session: Session,
+) -> None:
+    # Senha com menos de 8 caracteres deve ser rejeitada no cadastro com mensagem em pt-BR
+    short_res = client.post(
+        "/users",
+        json={"user": {"name": "Novo", "email": "novo@finrott.com", "password": "1234567"}},
+    )
+    assert short_res.status_code == 422
+    assert "mínimo 8 caracteres" in str(short_res.json()["detail"])
+
+    # Nome composto apenas por espaços deve ser rejeitado
+    ws_name_res = client.post(
+        "/users",
+        json={"user": {"name": "   ", "email": "espaco@finrott.com", "password": "password123"}},
+    )
+    assert ws_name_res.status_code == 422
+    assert "mínimo 2 caracteres" in str(ws_name_res.json()["detail"])
+
+    # Usuários legados com senha menor que 8 caracteres continuam conseguindo fazer login
+    from app.security import hash_password
+
+    legacy_short = User(
+        name="Legado Curto",
+        email="curto@finrott.com",
+        password_digest=hash_password("123456"),
+    )
+    session.add(legacy_short)
+    session.commit()
+
+    login_res = client.post(
+        "/auth/login",
+        json={"auth": {"email": "curto@finrott.com", "password": "123456"}},
+    )
+    assert login_res.status_code == 202
+    assert login_res.json()["email"] == "curto@finrott.com"
 
 
 def test_rejects_unauthorized_requests(client: TestClient) -> None:

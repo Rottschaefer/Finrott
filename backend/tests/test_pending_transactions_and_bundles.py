@@ -22,7 +22,7 @@ from app.services.pluggy_sync import sync_pluggy_item_transactions
 def _register_user(client: TestClient, email: str) -> tuple[int, str]:
     res = client.post(
         "/users",
-        json={"user": {"name": "Tester", "email": email, "password": "123456"}},
+        json={"user": {"name": "Tester", "email": email, "password": "password123"}},
     )
     assert res.status_code == 201
     data = res.json()

@@ -60,7 +60,7 @@ export const StyledSignUpInput = styled.input`
   background: #22050C;
   border: 2px solid var(--border-subtle);
   border-radius: 0px;
-  padding: 0 1rem;
+  padding: ${(props) => (props.$hasToggle ? "0 3rem 0 1rem" : "0 1rem")};
   font-family: var(--font-pixel-mono);
   font-size: 1rem;
   -webkit-appearance: none;
@@ -79,6 +79,62 @@ export const StyledSignUpInput = styled.input`
     color: var(--border-subtle);
     opacity: 0.7;
   }
+`;
+
+export const PasswordFieldWrapper = styled.div`
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+`;
+
+export const PasswordToggleButton = styled.button`
+  position: absolute;
+  right: 0.35rem;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--border-subtle);
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s ease;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--border-beige);
+    outline: none;
+  }
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+`;
+
+export const PasswordRulesBox = styled.ul`
+  list-style: none;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  background: rgba(34, 5, 12, 0.7);
+  border: 1px solid rgba(234, 215, 179, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: left;
+`;
+
+export const PasswordRuleItem = styled.li`
+  font-family: var(--font-pixel-mono);
+  font-size: 0.76rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: ${(props) => (props.$valid ? "#4ADE80" : "var(--border-subtle)")};
+  transition: color 0.15s ease;
 `;
 
 export const StyledWarning = styled.div`

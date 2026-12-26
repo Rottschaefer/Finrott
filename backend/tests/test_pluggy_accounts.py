@@ -31,7 +31,7 @@ from app.services.pluggy_sync import format_synced_account_name
 def register_user(client: TestClient, email: str, name: str = "Tester") -> tuple[int, str]:
     res = client.post(
         "/users",
-        json={"user": {"name": name, "email": email, "password": "123456"}},
+        json={"user": {"name": name, "email": email, "password": "password123"}},
     )
     assert res.status_code == 201
     data = res.json()

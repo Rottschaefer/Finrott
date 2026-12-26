@@ -224,6 +224,12 @@ export async function setupMockApi(page, initialState = {}) {
       });
 
     if (method === 'POST' && path === '/auth/login') {
+      if (payload.auth?.email === 'rate-limit@finrott.com') {
+        return json(429, { detail: 'Too many requests' });
+      }
+      if (payload.auth?.password === 'senha-errada') {
+        return json(401, { detail: { message: 'Incorrect email or password' } });
+      }
       return json(202, {
         id: state.user.id,
         name: state.user.name,
