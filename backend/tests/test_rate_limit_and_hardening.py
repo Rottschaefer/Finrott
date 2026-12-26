@@ -72,13 +72,13 @@ def test_signup_rate_limit_returns_429_with_retry_after(
     for i in range(2):
         res = client.post(
             signup_path,
-            json={"user": {"name": f"User {i}", "email": f"u{i}@finrott.com", "password": "secret"}},
+            json={"user": {"name": f"User {i}", "email": f"u{i}@finrott.com", "password": "password123"}},
         )
         assert res.status_code == 201
 
     blocked = client.post(
         signup_path,
-        json={"user": {"name": "Blocked", "email": "blocked@finrott.com", "password": "secret"}},
+        json={"user": {"name": "Blocked", "email": "blocked@finrott.com", "password": "password123"}},
     )
     _assert_rate_limited(blocked)
 
@@ -93,13 +93,13 @@ def test_differentiated_buckets_and_health_options_bypass(
 
     first_signup = client.post(
         "/users",
-        json={"user": {"name": "One", "email": "one@finrott.com", "password": "secret"}},
+        json={"user": {"name": "One", "email": "one@finrott.com", "password": "password123"}},
     )
     assert first_signup.status_code == 201
     _assert_rate_limited(
         client.post(
             "/users",
-            json={"user": {"name": "Two", "email": "two@finrott.com", "password": "secret"}},
+            json={"user": {"name": "Two", "email": "two@finrott.com", "password": "password123"}},
         )
     )
 
@@ -382,7 +382,7 @@ def test_route_limits_map_path_only_and_zero_kill_switch(
     _assert_rate_limited(
         client.post(
             "/users",
-            json={"user": {"name": "Blocked", "email": "zero@finrott.com", "password": "secret"}},
+            json={"user": {"name": "Blocked", "email": "zero@finrott.com", "password": "password123"}},
         )
     )
 

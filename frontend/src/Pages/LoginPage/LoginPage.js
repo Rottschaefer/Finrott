@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { FaEye, FaEyeSlash } from "react-icons/fa6";
 import { logIn, logInWithToken } from "../../Requests/userRequests.js";
 import {
   LoginCard,
+  PasswordFieldWrapper,
+  PasswordToggleButton,
   StyledContinueButton,
   StyledDiv,
   StyledErrorMessage,
@@ -35,6 +38,7 @@ export const LoginPage = () => {
   //Controle de inputs abaixo
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleEmail = (event) => {
     setEmail(event.target.value);
@@ -118,17 +122,30 @@ export const LoginPage = () => {
             type="email"
             id="email"
             name="email"
+            autoComplete="email"
             placeholder="E-mail"
             value={email}
           />
-          <StyledInput
-            onChange={handlePassword}
-            type="password"
-            id="password"
-            name="password"
-            placeholder="Senha"
-            value={password}
-          />
+          <PasswordFieldWrapper>
+            <StyledInput
+              $hasToggle
+              onChange={handlePassword}
+              type={showPassword ? "text" : "password"}
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              placeholder="Senha"
+              value={password}
+            />
+            <PasswordToggleButton
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+              aria-pressed={showPassword}
+            >
+              {showPassword ? <FaEyeSlash /> : <FaEye />}
+            </PasswordToggleButton>
+          </PasswordFieldWrapper>
 
           {badRequest && (
             <StyledErrorMessage>{errorMessage}</StyledErrorMessage>

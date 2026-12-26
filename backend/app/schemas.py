@@ -67,9 +67,24 @@ def parse_datetime_value(value: Any) -> datetime | None:
 
 
 class UserCreate(BaseModel):
-    name: str = Field(min_length=2)
+    name: str
     email: EmailStr
-    password: str = Field(min_length=1)
+    password: str
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("O nome deve ter no mínimo 2 caracteres.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if len(value) < 8:
+            raise ValueError("A senha deve ter no mínimo 8 caracteres.")
+        return value
 
     @model_validator(mode="before")
     @classmethod

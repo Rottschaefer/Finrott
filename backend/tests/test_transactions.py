@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 def register_user(client: TestClient, email: str) -> str:
     res = client.post(
         "/users",
-        json={"user": {"name": "User", "email": email, "password": "123456"}},
+        json={"user": {"name": "User", "email": email, "password": "password123"}},
     )
     return res.json()["token"]
 

@@ -64,6 +64,28 @@ describe("Authentication Pages & Validations", () => {
       expect(passwordInput.value).toBe("senha123");
     });
 
+    it("toggles password visibility on LoginPage", () => {
+      render(
+        <BrowserRouter>
+          <LoginPage />
+        </BrowserRouter>
+      );
+
+      const passwordInput = screen.getByPlaceholderText(/^senha$/i);
+      const toggleButton = screen.getByRole("button", { name: "Mostrar senha" });
+
+      expect(passwordInput).toHaveAttribute("type", "password");
+      fireEvent.click(toggleButton);
+      expect(passwordInput).toHaveAttribute("type", "text");
+      expect(screen.getByRole("button", { name: "Ocultar senha" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Ocultar senha" }));
+      expect(passwordInput).toHaveAttribute("type", "password");
+    });
+
     it("submits credentials, navigates on success, and displays error on failure", async () => {
       userRequests.logIn.mockResolvedValueOnce({ token: "jwt-ok" });
 
@@ -108,7 +130,7 @@ describe("Authentication Pages & Validations", () => {
   });
 
   describe("SignUpPage", () => {
-    it("renders name, email, password inputs and login link", () => {
+    it("renders name, email, password, confirm password inputs and login link", () => {
       render(
         <BrowserRouter>
           <SignUpPage />
@@ -117,9 +139,33 @@ describe("Authentication Pages & Validations", () => {
 
       expect(screen.getByPlaceholderText(/nome ou apelido/i)).toBeInTheDocument();
       expect(screen.getByPlaceholderText(/e-mail/i)).toBeInTheDocument();
-      expect(screen.getByPlaceholderText(/senha/i)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/^senha$/i)).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(/confirmar senha/i)).toBeInTheDocument();
+      expect(screen.getByText(/mínimo de 8 caracteres/i)).toBeInTheDocument();
+      expect(screen.getByText(/as senhas coincidem/i)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /criar conta/i })).toBeInTheDocument();
       expect(screen.getByText(/já tem uma conta\? faça login!/i)).toBeInTheDocument();
+    });
+
+    it("toggles visibility for both password and confirm password fields", () => {
+      render(
+        <BrowserRouter>
+          <SignUpPage />
+        </BrowserRouter>
+      );
+
+      const pwdInput = screen.getByPlaceholderText(/^senha$/i);
+      const confirmInput = screen.getByPlaceholderText(/confirmar senha/i);
+
+      expect(pwdInput).toHaveAttribute("type", "password");
+      expect(confirmInput).toHaveAttribute("type", "password");
+
+      fireEvent.click(screen.getByRole("button", { name: "Mostrar senha" }));
+      expect(pwdInput).toHaveAttribute("type", "text");
+      expect(confirmInput).toHaveAttribute("type", "password");
+
+      fireEvent.click(screen.getByRole("button", { name: "Mostrar confirmação de senha" }));
+      expect(confirmInput).toHaveAttribute("type", "text");
     });
 
     it("validates empty fields on submission", async () => {
@@ -150,8 +196,11 @@ describe("Authentication Pages & Validations", () => {
       fireEvent.change(screen.getByPlaceholderText(/e-mail/i), {
         target: { value: "teste@email.com" },
       });
-      fireEvent.change(screen.getByPlaceholderText(/senha/i), {
-        target: { value: "123456" },
+      fireEvent.change(screen.getByPlaceholderText(/^senha$/i), {
+        target: { value: "senha123" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/confirmar senha/i), {
+        target: { value: "senha123" },
       });
 
       fireEvent.click(screen.getByRole("button", { name: /criar conta/i }));
@@ -174,8 +223,11 @@ describe("Authentication Pages & Validations", () => {
       fireEvent.change(screen.getByPlaceholderText(/e-mail/i), {
         target: { value: "email-invalido-sem-arroba" },
       });
-      fireEvent.change(screen.getByPlaceholderText(/senha/i), {
-        target: { value: "123456" },
+      fireEvent.change(screen.getByPlaceholderText(/^senha$/i), {
+        target: { value: "senha123" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/confirmar senha/i), {
+        target: { value: "senha123" },
       });
 
       const button = screen.getByRole("button", { name: /criar conta/i });
@@ -184,6 +236,45 @@ describe("Authentication Pages & Validations", () => {
       expect(
         await screen.findByText(/formato de e-mail inválido/i)
       ).toBeInTheDocument();
+    });
+
+    it("validates minimum 8-character password and matching confirmation", async () => {
+      render(
+        <BrowserRouter>
+          <SignUpPage />
+        </BrowserRouter>
+      );
+
+      fireEvent.change(screen.getByPlaceholderText(/nome ou apelido/i), {
+        target: { value: "Eduardo" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/e-mail/i), {
+        target: { value: "edu@finrott.com" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/^senha$/i), {
+        target: { value: "1234567" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/confirmar senha/i), {
+        target: { value: "1234567" },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /criar conta/i }));
+      expect(
+        await screen.findByText(/a senha deve ter no mínimo 8 caracteres/i)
+      ).toBeInTheDocument();
+
+      fireEvent.change(screen.getByPlaceholderText(/^senha$/i), {
+        target: { value: "senha123" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/confirmar senha/i), {
+        target: { value: "outrasenha" },
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /criar conta/i }));
+      expect(
+        await screen.findByText(/as senhas não coincidem/i)
+      ).toBeInTheDocument();
+      expect(userRequests.signUp).not.toHaveBeenCalled();
     });
 
     it("submits valid signup payload and shows error when API rejects", async () => {
@@ -204,14 +295,17 @@ describe("Authentication Pages & Validations", () => {
       fireEvent.change(screen.getByPlaceholderText(/e-mail/i), {
         target: { value: "edu@finrott.com" },
       });
-      fireEvent.change(screen.getByPlaceholderText(/senha/i), {
-        target: { value: "123456" },
+      fireEvent.change(screen.getByPlaceholderText(/^senha$/i), {
+        target: { value: "senha123" },
+      });
+      fireEvent.change(screen.getByPlaceholderText(/confirmar senha/i), {
+        target: { value: "senha123" },
       });
       fireEvent.click(screen.getByRole("button", { name: /criar conta/i }));
 
       expect(await screen.findByText("Signed Up Home")).toBeInTheDocument();
       expect(userRequests.signUp).toHaveBeenCalledWith({
-        user: { name: "Eduardo", password: "123456", email: "edu@finrott.com" },
+        user: { name: "Eduardo", password: "senha123", email: "edu@finrott.com" },
       });
     });
   });
