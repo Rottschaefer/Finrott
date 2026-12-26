@@ -2,7 +2,7 @@ from datetime import UTC, date as DateType, datetime
 from decimal import Decimal
 
 from pydantic import NaiveDatetime
-from sqlalchemy import Column, Numeric, Text, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, Integer, Numeric, Text, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -47,10 +47,24 @@ class Account(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_accounts_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     bank_name: str | None = None
     balance: float | None = 0.0
-    bank_id: int | None = None
+    bank_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("banks.id", name="fk_accounts_bank_id_banks", ondelete="SET NULL"),
+            nullable=True,
+        ),
+    )
     pluggy_account_id: str | None = Field(default=None, index=True)
     pluggy_item_id: str | None = Field(default=None, index=True)
     account_subtype: str | None = None
@@ -70,8 +84,22 @@ class CreditCard(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True)
-    bank_id: int | None = None
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_credit_cards_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    bank_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("banks.id", name="fk_credit_cards_bank_id_banks", ondelete="SET NULL"),
+            nullable=True,
+        ),
+    )
     pluggy_account_id: str = Field(index=True)
     pluggy_item_id: str = Field(index=True)
     name: str | None = None
@@ -92,7 +120,14 @@ class UserFeatureFlag(SQLModel, table=True):
 
     __tablename__ = "user_feature_flags"
 
-    user_id: int = Field(primary_key=True, index=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_user_feature_flags_user_id_users", ondelete="CASCADE"),
+            primary_key=True,
+            index=True,
+        )
+    )
     flag_key: str = Field(primary_key=True)
     enabled: bool = Field(default=False)
     created_at: NaiveDatetime = Field(default_factory=utc_now)
@@ -108,7 +143,14 @@ class PluggyItem(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    user_id: int = Field(index=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_pluggy_items_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     pluggy_item_id: str = Field(index=True)
     connector_id: int | None = None
     connector_name: str | None = None
@@ -120,7 +162,7 @@ class PluggyItem(SQLModel, table=True):
 
 
 class Transaction(SQLModel, table=True):
-    """Tabela `transactions` — `user_id` é VARCHAR no schema legado do PostgreSQL."""
+    """Tabela `transactions` — transações variáveis vinculadas a `users.id`."""
 
     __tablename__ = "transactions"
 
@@ -137,18 +179,32 @@ class Transaction(SQLModel, table=True):
     transaction_type: str | None = None
     merchant_business_name: str | None = None
     merchant_category: str | None = None
-    user_id: str | None = Field(default=None, index=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_transactions_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)
 
 
 class FixedTransaction(SQLModel, table=True):
-    """Tabela `fixed_transactions` — `user_id` e `date` são VARCHAR no schema legado."""
+    """Tabela `fixed_transactions` — compromissos mensais recorrentes vinculados a `users.id`."""
 
     __tablename__ = "fixed_transactions"
 
     id: int | None = Field(default=None, primary_key=True)
-    user_id: str | None = Field(default=None, index=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_fixed_transactions_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     category: str | None = None
     description: str | None = None
     amount: float | None = 0.0

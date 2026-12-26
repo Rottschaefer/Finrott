@@ -18,7 +18,7 @@ Drift is also enforced automatically in the backend test suite (`backend/tests/t
 
 ## Entity-Relationship Diagram
 
-> **Note:** Relationships marked `FK` in the diagram are **logical relationships enforced in the application layer**. Physical database-level `FOREIGN KEY` constraints are omitted to preserve compatibility with the legacy Rails PostgreSQL schema.
+> **Note:** All relationships marked `FK` in the diagram are **physical database-level `FOREIGN KEY` constraints** enforced by PostgreSQL (and SQLite via `PRAGMA foreign_keys=ON`): `ON DELETE CASCADE` on `user_id -> users.id` and `ON DELETE SET NULL` on `bank_id -> banks.id`.
 
 <!-- SCHEMA:START -->
 
@@ -113,14 +113,14 @@ erDiagram
         varchar transaction_type
         varchar merchant_business_name
         varchar merchant_category
-        varchar user_id FK
+        int user_id FK
         timestamp created_at
         timestamp updated_at
     }
 
     fixed_transactions {
         int id PK
-        varchar user_id FK
+        int user_id FK
         varchar category
         varchar description
         float amount
@@ -132,10 +132,10 @@ erDiagram
         timestamp updated_at
     }
 
-    users ||--o{ accounts : "owns"
     banks |o--o{ accounts : "styles"
-    users ||--o{ credit_cards : "owns"
+    users ||--o{ accounts : "owns"
     banks |o--o{ credit_cards : "styles"
+    users ||--o{ credit_cards : "owns"
     users ||--o{ pluggy_items : "connects"
     users ||--o{ user_feature_flags : "configures"
     users ||--o{ transactions : "records"
@@ -144,16 +144,16 @@ erDiagram
 
 ### Tables & Key Constraints
 
-| Table | Primary Key | Unique Constraints | Non-Unique Indexes | Tenant Key |
-| :--- | :--- | :--- | :--- | :--- |
-| `users` | `id` | `(email)` | — | — (root) |
-| `banks` | `id` | — | — | — (shared) |
-| `accounts` | `id` | `(user_id, pluggy_account_id)` | `pluggy_account_id`, `pluggy_item_id`, `user_id` | `int` |
-| `credit_cards` | `id` | `(user_id, pluggy_account_id)` | `pluggy_account_id`, `pluggy_item_id`, `user_id` | `int` |
-| `pluggy_items` | `id` | `(user_id, pluggy_item_id)` | `pluggy_item_id`, `user_id` | `int` |
-| `user_feature_flags` | `(user_id, flag_key)` | — | `user_id` | `int` |
-| `transactions` | `id` | — | `user_id` | `varchar` |
-| `fixed_transactions` | `id` | — | `effective_from`, `effective_until`, `series_id`, `user_id` | `varchar` |
+| Table | Primary Key | Foreign Keys | Unique Constraints | Non-Unique Indexes | Tenant Key |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `users` | `id` | — | `(email)` | — | — (root) |
+| `banks` | `id` | — | — | — | — (shared) |
+| `accounts` | `id` | `bank_id -> banks.id (SET NULL)`, `user_id -> users.id (CASCADE)` | `(user_id, pluggy_account_id)` | `pluggy_account_id`, `pluggy_item_id`, `user_id` | `int` |
+| `credit_cards` | `id` | `bank_id -> banks.id (SET NULL)`, `user_id -> users.id (CASCADE)` | `(user_id, pluggy_account_id)` | `pluggy_account_id`, `pluggy_item_id`, `user_id` | `int` |
+| `pluggy_items` | `id` | `user_id -> users.id (CASCADE)` | `(user_id, pluggy_item_id)` | `pluggy_item_id`, `user_id` | `int` |
+| `user_feature_flags` | `(user_id, flag_key)` | `user_id -> users.id (CASCADE)` | — | `user_id` | `int` |
+| `transactions` | `id` | `user_id -> users.id (CASCADE)` | — | `user_id` | `int` |
+| `fixed_transactions` | `id` | `user_id -> users.id (CASCADE)` | — | `effective_from`, `effective_until`, `series_id`, `user_id` | `int` |
 
 <!-- SCHEMA:END -->
 
@@ -161,9 +161,7 @@ erDiagram
 
 ## Domain Invariants & Schema Notes
 
-- **Multi-Tenant Isolation (`user_id`):** Every user-owned table is filtered strictly by the authenticated user's `user_id` (see [AGENTS.md](../AGENTS.md)).
-  - Newer tables (`accounts`, `credit_cards`, `pluggy_items`, `user_feature_flags`) store `user_id` as `INTEGER`.
-  - Legacy Rails tables (`transactions`, `fixed_transactions`) store `user_id` as `VARCHAR`; queries compare against `str(user_id)`.
+- **Multi-Tenant Isolation (`user_id`):** Every user-owned table stores `user_id` as `INTEGER NOT NULL` with a physical `FOREIGN KEY` referencing `users.id` (`ON DELETE CASCADE`) and is filtered strictly by the authenticated user's `user_id` (see [AGENTS.md](../AGENTS.md)).
 - **`accounts` vs. `credit_cards` Separation:** Cash balances live exclusively in `accounts` (`accounts.balance`), while credit card liabilities live in `credit_cards` (`balance`, `credit_limit`, `available_credit_limit`, `balance_due_date`, `balance_close_date`). Credit card debt is never folded into `accounts.balance`.
 - **Account & Card Customization Overrides:** `accounts` and `credit_cards` store nullable `custom_name` and `custom_primary_color` overrides alongside the original synced fields (`bank_name`, `name`, `bank_id`). Pluggy sync updates provider fields without overwriting user customizations, and the shared `banks` catalog table is never mutated per user.
 - **Open Finance Sync & Feature Flags:** `pluggy_items` tracks connected Pluggy Item IDs and sync status/errors per user, while `user_feature_flags` gates rollout features (e.g., `pluggy_sync`) using a composite primary key `(user_id, flag_key)` (see [ADR-0001](./adr/0001-user-scoped-database-feature-flags.md) and [ADR-0002](./adr/0002-pluggy-transparent-hybrid-balance-sync.md)).
@@ -184,3 +182,4 @@ All migrations live in [`backend/alembic/versions/`](../backend/alembic/versions
 | `0002_pluggy_balance_sync` | `0002_add_feature_flags_and_pluggy_sync.py` | `0001_fixed_tx_validity` | Creates `user_feature_flags` and `pluggy_items`; adds Pluggy sync columns and unique/lookup indexes to `accounts`. |
 | `0003_credit_cards` | `0003_add_credit_cards.py` | `0002_pluggy_balance_sync` | Creates `credit_cards` table and adds `account_subtype` to `accounts`. |
 | `0004_account_customization` | `0004_add_account_customization.py` | `0003_credit_cards` | Adds nullable `custom_name` and `custom_primary_color` override columns to `accounts` and `credit_cards`. |
+| `0005_user_id_and_fks` | `0005_normalize_user_id_and_foreign_keys.py` | `0004_account_customization` | Converts `transactions.user_id` and `fixed_transactions.user_id` from `VARCHAR` to `INTEGER NOT NULL`, adds physical `FOREIGN KEY` constraints across all tables (`CASCADE` on `user_id`, `SET NULL` on `bank_id`), and drops dead Rails tables (`items`, `schema_migrations`, `ar_internal_metadata`). |

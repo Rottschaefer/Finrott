@@ -11,7 +11,7 @@ These guidelines apply to every task in this repository. Keep changes minimal, t
 - **Prevent CSS / DOM injection:**
   - Validate color fields (`primary_color`) as strict 3- or 6-digit hex strings (`^(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$`) on both backend inputs/sync and frontend `styled-components` before interpolating into CSS.
 - **Strict Multi-Tenant Ownership (Anti-IDOR):**
-  - Filter every database read, update, sync prune, and delete strictly by the authenticated user's `user_id` (handling integer `user_id` on `accounts` / `credit_cards` / `pluggy_items` and legacy string `user_id` on `transactions` / `fixed_transactions`).
+  - Filter every database read, update, sync prune, and delete strictly by the authenticated user's integer `user_id` (all user-owned tables enforce `user_id INTEGER NOT NULL` with a physical `FOREIGN KEY` to `users.id` `ON DELETE CASCADE`).
   - Return `404 Not Found` for foreign resource IDs so existence is never disclosed.
   - Before enabling manual Open Finance connections for multiple users, require ownership-verified widget onboarding (`<PluggyConnect />`) instead of manual `itemId` entry.
 - **Zero Secret & Console Leakage:**

@@ -51,27 +51,17 @@ PREFERRED_TABLE_ORDER: tuple[str, ...] = (
     "fixed_transactions",
 )
 
-# SQLModel tables omit DB-level ForeignKey(...) constraints for compatibility with the
-# legacy Rails PostgreSQL schema. Relationships are enforced at the application layer.
-LOGICAL_FK_COLUMNS: dict[str, frozenset[str]] = {
-    "accounts": frozenset({"user_id", "bank_id"}),
-    "credit_cards": frozenset({"user_id", "bank_id"}),
-    "pluggy_items": frozenset({"user_id"}),
-    "user_feature_flags": frozenset({"user_id"}),
-    "transactions": frozenset({"user_id"}),
-    "fixed_transactions": frozenset({"user_id"}),
+# Optional human-readable verbs for Mermaid relationship labels; falls back automatically.
+RELATIONSHIP_LABELS: dict[tuple[str, str, str], str] = {
+    ("users", "accounts", "user_id"): "owns",
+    ("banks", "accounts", "bank_id"): "styles",
+    ("users", "credit_cards", "user_id"): "owns",
+    ("banks", "credit_cards", "bank_id"): "styles",
+    ("users", "pluggy_items", "user_id"): "connects",
+    ("users", "user_feature_flags", "user_id"): "configures",
+    ("users", "transactions", "user_id"): "records",
+    ("users", "fixed_transactions", "user_id"): "schedules",
 }
-
-LOGICAL_RELATIONSHIPS: tuple[str, ...] = (
-    '    users ||--o{ accounts : "owns"',
-    '    banks |o--o{ accounts : "styles"',
-    '    users ||--o{ credit_cards : "owns"',
-    '    banks |o--o{ credit_cards : "styles"',
-    '    users ||--o{ pluggy_items : "connects"',
-    '    users ||--o{ user_feature_flags : "configures"',
-    '    users ||--o{ transactions : "records"',
-    '    users ||--o{ fixed_transactions : "schedules"',
-)
 
 
 def _mermaid_type(sa_type: object) -> str:
@@ -141,16 +131,45 @@ def _indexed_columns(table: Table) -> list[str]:
     return sorted(indexed)
 
 
-def _column_keys(table_name: str, column_name: str, *, is_pk: bool, is_uk: bool, has_fk: bool) -> str:
-    logical_fks = LOGICAL_FK_COLUMNS.get(table_name, frozenset())
+def _column_keys(*, is_pk: bool, is_uk: bool, has_fk: bool) -> str:
     tags: list[str] = []
     if is_pk:
         tags.append("PK")
     if is_uk and not is_pk:
         tags.append("UK")
-    if has_fk or column_name in logical_fks:
+    if has_fk:
         tags.append("FK")
     return ",".join(tags)
+
+
+def _foreign_key_descriptions(table: Table) -> list[str]:
+    fks = sorted(
+        table.foreign_keys,
+        key=lambda fk: (fk.parent.name, fk.column.table.name, fk.column.name),
+    )
+    items: list[str] = []
+    for fk in fks:
+        ondelete = f" ({fk.ondelete})" if fk.ondelete else ""
+        items.append(f"`{fk.parent.name} -> {fk.column.table.name}.{fk.column.name}{ondelete}`")
+    return items
+
+
+def _mermaid_relationships(tables: list[Table]) -> list[str]:
+    lines: list[str] = []
+    for table in tables:
+        fks = sorted(
+            table.foreign_keys,
+            key=lambda fk: (fk.column.table.name, fk.parent.name),
+        )
+        for fk in fks:
+            ref_table = fk.column.table.name
+            cardinality = "|o--o{" if fk.parent.nullable else "||--o{"
+            label = RELATIONSHIP_LABELS.get(
+                (ref_table, table.name, fk.parent.name),
+                f"references {fk.parent.name}",
+            )
+            lines.append(f'    {ref_table} {cardinality} {table.name} : "{label}"')
+    return lines
 
 
 def render_schema_section() -> str:
@@ -164,8 +183,6 @@ def render_schema_section() -> str:
         for column in table.columns:
             col_type = _mermaid_type(column.type)
             keys = _column_keys(
-                table.name,
-                column.name,
                 is_pk=bool(column.primary_key),
                 is_uk=column.name in single_uniques,
                 has_fk=bool(column.foreign_keys),
@@ -175,19 +192,24 @@ def render_schema_section() -> str:
         lines.append("    }")
         lines.append("")
 
-    for rel in LOGICAL_RELATIONSHIPS:
+    for rel in _mermaid_relationships(tables):
         lines.append(rel)
 
     lines.append("```")
     lines.append("")
     lines.append("### Tables & Key Constraints")
     lines.append("")
-    lines.append("| Table | Primary Key | Unique Constraints | Non-Unique Indexes | Tenant Key |")
-    lines.append("| :--- | :--- | :--- | :--- | :--- |")
+    lines.append(
+        "| Table | Primary Key | Foreign Keys | Unique Constraints | Non-Unique Indexes | Tenant Key |"
+    )
+    lines.append("| :--- | :--- | :--- | :--- | :--- | :--- |")
 
     for table in tables:
         pk_cols = [col.name for col in table.primary_key.columns]
         pk_text = f"`({', '.join(pk_cols)})`" if len(pk_cols) > 1 else f"`{pk_cols[0]}`"
+
+        fk_items = _foreign_key_descriptions(table)
+        fk_text = ", ".join(fk_items) if fk_items else "—"
 
         uniques = _unique_descriptions(table)
         uniques_text = ", ".join(uniques) if uniques else "—"
@@ -203,7 +225,7 @@ def render_schema_section() -> str:
             tenant_text = "— (shared)"
 
         lines.append(
-            f"| `{table.name}` | {pk_text} | {uniques_text} | {indexes_text} | {tenant_text} |"
+            f"| `{table.name}` | {pk_text} | {fk_text} | {uniques_text} | {indexes_text} | {tenant_text} |"
         )
 
     return "\n".join(lines)

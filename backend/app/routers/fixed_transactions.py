@@ -104,12 +104,12 @@ def ensure_series_id(fixed_tx: FixedTransaction) -> str:
 def get_owned_fixed_transaction(
     session: Session,
     fixed_id: int,
-    user_id_str: str,
+    user_id: int,
 ) -> FixedTransaction:
     fixed_tx = session.exec(
         select(FixedTransaction).where(
             FixedTransaction.id == fixed_id,
-            FixedTransaction.user_id == user_id_str,
+            FixedTransaction.user_id == user_id,
         )
     ).first()
     if not fixed_tx:
@@ -122,7 +122,7 @@ def get_owned_fixed_transaction(
 
 def get_series_slices(
     session: Session,
-    user_id_str: str,
+    user_id: int,
     fixed_tx: FixedTransaction,
 ) -> list[FixedTransaction]:
     if not fixed_tx.series_id:
@@ -131,7 +131,7 @@ def get_series_slices(
         session.exec(
             select(FixedTransaction)
             .where(
-                FixedTransaction.user_id == user_id_str,
+                FixedTransaction.user_id == user_id,
                 FixedTransaction.series_id == fixed_tx.series_id,
             )
             .order_by(FixedTransaction.effective_from, FixedTransaction.id)
@@ -143,7 +143,7 @@ def get_series_slices(
 def clone_fixed_slice(
     template: FixedTransaction,
     *,
-    user_id_str: str,
+    user_id: int,
     series_id: str,
     effective_from: date | None,
     effective_until: date | None,
@@ -159,7 +159,7 @@ def clone_fixed_slice(
     if overrides:
         fields.update(overrides)
     return FixedTransaction(
-        user_id=user_id_str,
+        user_id=user_id,
         series_id=series_id,
         description=fields["description"],
         amount=fields["amount"],
@@ -182,7 +182,7 @@ def list_fixed_transactions(
 ) -> list[FixedTransaction]:
     target = resolve_target_month(month, year)
     statement = select(FixedTransaction).where(
-        FixedTransaction.user_id == str(current_user.id)
+        FixedTransaction.user_id == current_user.id
     )
     if target is not None:
         statement = statement.where(*active_in_month_clause(target))
@@ -195,7 +195,7 @@ def get_fixed_transaction(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> FixedTransaction:
-    return get_owned_fixed_transaction(session, fixed_id, str(current_user.id))
+    return get_owned_fixed_transaction(session, fixed_id, current_user.id)
 
 
 @router.post("/fixed_transactions", response_model=FixedTransaction, status_code=status.HTTP_201_CREATED)
@@ -221,7 +221,7 @@ def create_fixed_transaction(
         series_id=uuid4().hex,
         effective_from=eff_from,
         effective_until=payload.effective_until,
-        user_id=str(current_user.id),
+        user_id=current_user.id,
         created_at=now,
         updated_at=now,
     )
@@ -242,8 +242,8 @@ def update_fixed_transaction(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> FixedTransaction:
-    user_id_str = str(current_user.id)
-    fixed_tx = get_owned_fixed_transaction(session, fixed_id, user_id_str)
+    user_id = current_user.id
+    fixed_tx = get_owned_fixed_transaction(session, fixed_id, user_id)
     now = utc_now()
 
     effective_scope: FixedTransactionScope = payload.scope or scope or "all"
@@ -259,7 +259,7 @@ def update_fixed_transaction(
     }
 
     if effective_scope == "all":
-        slices = get_series_slices(session, user_id_str, fixed_tx)
+        slices = get_series_slices(session, user_id, fixed_tx)
         for sl in slices:
             for key, value in content_fields.items():
                 setattr(sl, key, value)
@@ -301,7 +301,7 @@ def update_fixed_transaction(
     series_id = ensure_series_id(fixed_tx)
 
     if effective_scope == "from_this_month":
-        all_slices = get_series_slices(session, user_id_str, fixed_tx)
+        all_slices = get_series_slices(session, user_id, fixed_tx)
         future_slices = [
             sl
             for sl in all_slices
@@ -328,7 +328,7 @@ def update_fixed_transaction(
         if fixed_tx.effective_from is not None and fixed_tx.effective_from < target:
             new_slice = clone_fixed_slice(
                 fixed_tx,
-                user_id_str=user_id_str,
+                user_id=user_id,
                 series_id=series_id,
                 effective_from=target,
                 effective_until=inherited_end,
@@ -372,7 +372,7 @@ def update_fixed_transaction(
     if starts_at_target:
         tail_slice = clone_fixed_slice(
             fixed_tx,
-            user_id_str=user_id_str,
+            user_id=user_id,
             series_id=series_id,
             effective_from=next_month(target),
             effective_until=orig_until,
@@ -391,7 +391,7 @@ def update_fixed_transaction(
     # orig_from is None or orig_from < target
     target_slice = clone_fixed_slice(
         fixed_tx,
-        user_id_str=user_id_str,
+        user_id=user_id,
         series_id=series_id,
         effective_from=target,
         effective_until=target,
@@ -401,7 +401,7 @@ def update_fixed_transaction(
     if not ends_at_target:
         tail_slice = clone_fixed_slice(
             fixed_tx,
-            user_id_str=user_id_str,
+            user_id=user_id,
             series_id=series_id,
             effective_from=next_month(target),
             effective_until=orig_until,
@@ -427,12 +427,12 @@ def delete_fixed_transaction(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> Response:
-    user_id_str = str(current_user.id)
-    fixed_tx = get_owned_fixed_transaction(session, fixed_id, user_id_str)
+    user_id = current_user.id
+    fixed_tx = get_owned_fixed_transaction(session, fixed_id, user_id)
     now = utc_now()
 
     if scope == "all":
-        for sl in get_series_slices(session, user_id_str, fixed_tx):
+        for sl in get_series_slices(session, user_id, fixed_tx):
             session.delete(sl)
         session.commit()
         return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -441,7 +441,7 @@ def delete_fixed_transaction(
     series_id = ensure_series_id(fixed_tx)
 
     if scope == "from_this_month":
-        all_slices = get_series_slices(session, user_id_str, fixed_tx)
+        all_slices = get_series_slices(session, user_id, fixed_tx)
         for sl in all_slices:
             if sl.id != fixed_tx.id and sl.effective_from is not None and sl.effective_from > target:
                 session.delete(sl)
@@ -475,7 +475,7 @@ def delete_fixed_transaction(
     else:
         tail_slice = clone_fixed_slice(
             fixed_tx,
-            user_id_str=user_id_str,
+            user_id=user_id,
             series_id=series_id,
             effective_from=next_month(target),
             effective_until=orig_until,
@@ -501,7 +501,7 @@ def get_fixed_transactions_amount(
     """Soma os custos fixos ativos do usuário autenticado na competência `(month, year)`."""
     target = resolve_target_month(month, year)
     statement = select(func.coalesce(func.sum(FixedTransaction.amount), 0.0)).where(
-        FixedTransaction.user_id == str(current_user.id)
+        FixedTransaction.user_id == current_user.id
     )
     if target is not None:
         statement = statement.where(*active_in_month_clause(target))
