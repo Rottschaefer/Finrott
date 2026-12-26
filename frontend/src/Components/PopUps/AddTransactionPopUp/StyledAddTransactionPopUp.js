@@ -86,9 +86,17 @@ export const StyledInput = styled.input`
   transition: border-color 0.1s ease, background 0.1s ease;
 
   &[type="date"] {
+    display: flex;
+    align-items: center;
     min-height: 42px;
-    line-height: 1.2;
+    line-height: 38px;
     text-align: left;
+
+    &::-webkit-date-and-time-value {
+      text-align: left;
+      line-height: 38px;
+      margin: 0;
+    }
   }
 
   &:focus {
