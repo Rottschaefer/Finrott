@@ -16,6 +16,7 @@ import { FixedDeleteScopePopUp } from "../../Components/PopUps/FixedDeleteScopeP
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
 import categories from "../../Assets/categories.json";
 import { getStoredToken } from "../../utils/tokenStorage";
+import { usePrivacyMode } from "../../utils/privacyMode";
 import {
   getCachedCategoryTransactions,
   setCachedCategoryTransactions,
@@ -60,6 +61,7 @@ export const TransactionsPerCategoryPage = () => {
   const location = useLocation();
 
   const [token] = useState(() => getStoredToken());
+  const { maskValue } = usePrivacyMode();
   const [transactions, setTransactions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fadeIn, setFadeIn] = useState(false);
@@ -250,7 +252,7 @@ export const TransactionsPerCategoryPage = () => {
 
               <TotalAmountBadge>
                 <TotalLabel>Total na categoria</TotalLabel>
-                <TotalValue>{formattedTotal}</TotalValue>
+                <TotalValue>{maskValue(formattedTotal)}</TotalValue>
               </TotalAmountBadge>
             </HeaderMainContent>
           </CategoryHeaderCard>

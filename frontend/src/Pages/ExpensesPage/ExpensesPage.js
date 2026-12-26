@@ -17,8 +17,10 @@ import { TransactionInfoPopUp } from "../../Components/PopUps/TransactionInfoPop
 import { FixedDeleteScopePopUp } from "../../Components/PopUps/FixedDeleteScopePopUp/FixedDeleteScopePopUp";
 import { Loading } from "../../Components/Loading/Loading";
 import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
+import { PrivacyToggle } from "../../Components/PrivacyToggle/PrivacyToggle";
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
 import { getStoredToken } from "../../utils/tokenStorage";
+import { usePrivacyMode } from "../../utils/privacyMode";
 import {
   getCachedExpenses,
   setCachedExpenses,
@@ -37,6 +39,7 @@ import {
   PrimaryActionBtn,
   HeroSummaryCard,
   HeroLeft,
+  HeroSubtitleRow,
   HeroSubtitle,
   HeroAmount,
   HeroStatsRow,
@@ -78,6 +81,7 @@ export const ExpensesPage = () => {
   const navigate = useNavigate();
 
   const [token] = useState(() => getStoredToken());
+  const { maskValue } = usePrivacyMode();
   const [monthPage, setMonthPage] = useState(new Date().getMonth() + 1);
   const [yearPage, setYearPage] = useState(new Date().getFullYear());
 
@@ -390,27 +394,34 @@ export const ExpensesPage = () => {
           {/* Hero Summary Card */}
           <HeroSummaryCard>
             <HeroLeft>
-              <HeroSubtitle>Total gasto em {MONTHS[monthPage]}</HeroSubtitle>
-              <HeroAmount>{totalMonthAmount}</HeroAmount>
+              <HeroSubtitleRow>
+                <HeroSubtitle>Total gasto em {MONTHS[monthPage]}</HeroSubtitle>
+                <PrivacyToggle variant="hero" />
+              </HeroSubtitleRow>
+              <HeroAmount>{maskValue(totalMonthAmount)}</HeroAmount>
             </HeroLeft>
 
             <HeroStatsRow>
               <StatBox>
                 <StatLabel>Custos Fixos</StatLabel>
                 <StatValue color="var(--primary)">
-                  {fixedTransactionsAmount.toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  })}
+                  {maskValue(
+                    fixedTransactionsAmount.toLocaleString("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    })
+                  )}
                 </StatValue>
               </StatBox>
               <StatBox>
                 <StatLabel>Gastos Variáveis</StatLabel>
                 <StatValue color="var(--accent-purple)">
-                  {(numericTotal - fixedTransactionsAmount).toLocaleString("pt-BR", {
-                    style: "currency",
-                    currency: "BRL",
-                  })}
+                  {maskValue(
+                    (numericTotal - fixedTransactionsAmount).toLocaleString("pt-BR", {
+                      style: "currency",
+                      currency: "BRL",
+                    })
+                  )}
                 </StatValue>
               </StatBox>
               <StatBox>
@@ -506,10 +517,12 @@ export const ExpensesPage = () => {
                     </SplitDetailTitleGroup>
 
                     <SplitDetailTotal>
-                      {Number(selectedCategory.total_amount).toLocaleString("pt-BR", {
-                        style: "currency",
-                        currency: "BRL",
-                      })}
+                      {maskValue(
+                        Number(selectedCategory.total_amount).toLocaleString("pt-BR", {
+                          style: "currency",
+                          currency: "BRL",
+                        })
+                      )}
                     </SplitDetailTotal>
                   </SplitDetailHeader>
 

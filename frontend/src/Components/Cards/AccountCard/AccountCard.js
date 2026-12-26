@@ -14,6 +14,7 @@ import {
 } from "./StyledAccountCard";
 import { FaBuildingColumns, FaCreditCard } from "react-icons/fa6";
 import { isLightBackground } from "../../../utils/accountColors";
+import { usePrivacyMode } from "../../../utils/privacyMode";
 
 const formatCurrencyBrl = (value) =>
   Number(value).toLocaleString("pt-BR", {
@@ -34,7 +35,7 @@ const formatLimitBrl = (value) => {
     .replace(/\u00a0/g, " ");
 };
 
-const formatDueDateShort = (dateValue) => {
+const formatDueDayLabel = (dateValue) => {
   if (typeof dateValue !== "string") {
     return null;
   }
@@ -42,10 +43,11 @@ const formatDueDateShort = (dateValue) => {
   if (!match) {
     return null;
   }
-  return `${match[3]}/${match[2]}`;
+  return `Vence dia ${match[3]}`;
 };
 
 export const AccountCard = ({ account, onClick }) => {
+  const { maskValue } = usePrivacyMode();
   const creditCard = account.credit_card || null;
   const isCreditOnly =
     account.account_type === "credit_only" ||
@@ -54,23 +56,24 @@ export const AccountCard = ({ account, onClick }) => {
   const iconColor = isLight ? "rgba(34, 5, 12, 0.85)" : "rgba(255, 255, 255, 0.7)";
   const isClickable = typeof onClick === "function";
 
-  const formattedValue = isCreditOnly
+  const rawFormattedValue = isCreditOnly
     ? "—"
     : account.balance !== null && account.balance !== undefined
       ? formatCurrencyBrl(account.balance)
       : "R$ 0,00";
+  const formattedValue = isCreditOnly ? "—" : maskValue(rawFormattedValue);
 
   const billMetaParts = [];
   if (creditCard) {
-    const formattedDueDate = formatDueDateShort(creditCard.due_date);
-    if (formattedDueDate) {
-      billMetaParts.push(`Vence ${formattedDueDate}`);
+    const formattedDueDay = formatDueDayLabel(creditCard.due_date);
+    if (formattedDueDay) {
+      billMetaParts.push(formattedDueDay);
     }
     if (
       creditCard.credit_limit !== null &&
       creditCard.credit_limit !== undefined
     ) {
-      billMetaParts.push(`Limite ${formatLimitBrl(creditCard.credit_limit)}`);
+      billMetaParts.push(`Limite ${maskValue(formatLimitBrl(creditCard.credit_limit))}`);
     }
   }
   const billMeta = billMetaParts.join(" • ");
@@ -116,7 +119,7 @@ export const AccountCard = ({ account, onClick }) => {
               <span>Fatura Atual</span>
             </CreditBillLabel>
             <CreditBillAmount>
-              {formatCurrencyBrl(creditCard.balance ?? 0)}
+              {maskValue(formatCurrencyBrl(creditCard.balance ?? 0))}
             </CreditBillAmount>
           </CreditBillHeader>
           {billMeta && <CreditBillMeta>{billMeta}</CreditBillMeta>}

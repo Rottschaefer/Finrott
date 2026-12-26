@@ -105,7 +105,7 @@ describe("AccountsPage, Menu, and CategoryTransactionsCard", () => {
       expect(await screen.findByText("Nubank")).toBeInTheDocument();
       expect(screen.getByText("Fatura Atual")).toBeInTheDocument();
       expect(screen.getAllByText(/1\.280,90/).length).toBeGreaterThanOrEqual(2);
-      expect(screen.getByText("Vence 07/01 • Limite R$ 8.000")).toBeInTheDocument();
+      expect(screen.getByText("Vence dia 07 • Limite R$ 8.000")).toBeInTheDocument();
       expect(screen.getByText("Saldo Total")).toBeInTheDocument();
       expect(screen.getByText("Faturas Abertas")).toBeInTheDocument();
       expect(screen.getByText(/2\.700,50/)).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("AccountsPage, Menu, and CategoryTransactionsCard", () => {
 
       expect(await screen.findByText("XP Cartão")).toBeInTheDocument();
       expect(screen.getByText("—")).toBeInTheDocument();
-      expect(screen.getByText("Vence 12/01 • Limite R$ 5.000")).toBeInTheDocument();
+      expect(screen.getByText("Vence dia 12 • Limite R$ 5.000")).toBeInTheDocument();
       expect(screen.getByText("Saldo Total")).toBeInTheDocument();
       expect(screen.getAllByText(/1\.000,00/).length).toBeGreaterThanOrEqual(2);
       expect(screen.getAllByText(/450,50/).length).toBeGreaterThanOrEqual(2);
@@ -213,13 +213,43 @@ describe("AccountsPage, Menu, and CategoryTransactionsCard", () => {
       );
 
       expect(await screen.findByText("Banco A")).toBeInTheDocument();
-      expect(screen.getByText("Vence 05/01")).toBeInTheDocument();
+      expect(screen.getByText("Vence dia 05")).toBeInTheDocument();
       expect(screen.getByText("Limite R$ 2.500,50")).toBeInTheDocument();
       expect(screen.queryByText(/•/)).not.toBeInTheDocument();
       expect(screen.getByText(/-?R\$\s*50,25/)).toBeInTheDocument();
       expect(screen.getByText(/^R\$\s*0,00$/)).toBeInTheDocument();
       // Total Faturas Abertas soma max(0, balance): 200 + 0 + 0 = 200 (não abate -50,25)
       expect(screen.getAllByText(/200,00/).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("formats past closed-bill due dates as Vence dia DD without overdue wording", async () => {
+      localStorage.setItem("token", JSON.stringify("valid-jwt"));
+      axios.get.mockResolvedValueOnce({
+        data: [
+          {
+            id: 1,
+            card_key: "account-1",
+            account_type: "bank",
+            bank_name: "Nubank",
+            balance: 1500,
+            credit_card: {
+              balance: 400,
+              credit_limit: 5000,
+              due_date: "2026-12-08",
+              card_count: 1,
+            },
+          },
+        ],
+      });
+
+      render(
+        <MemoryRouter initialEntries={["/accounts"]}>
+          <AccountsPage />
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText("Vence dia 08 • Limite R$ 5.000")).toBeInTheDocument();
+      expect(screen.queryByText(/08\/12/)).not.toBeInTheDocument();
     });
 
     it("ignores malformed primary_color values safely without CSS injection", async () => {

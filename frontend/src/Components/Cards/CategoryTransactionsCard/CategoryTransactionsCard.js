@@ -21,6 +21,7 @@ import {
 import { BiSolidEdit } from "react-icons/bi";
 import { FaTrashAlt } from "react-icons/fa";
 import { TransactionInfoPopUp } from "../../PopUps/TransactionInfoPopUp/TransactionInfoPopUp";
+import { usePrivacyMode } from "../../../utils/privacyMode";
 
 export const CategoryTransactionsCard = ({
   transaction,
@@ -30,6 +31,7 @@ export const CategoryTransactionsCard = ({
 }) => {
   const [flipCard, setFlipCard] = useState(false);
   const [showLocalModal, setShowLocalModal] = useState(false);
+  const { maskValue } = usePrivacyMode();
 
   const handleCardClick = () => {
     setFlipCard((prev) => !prev);
@@ -55,10 +57,12 @@ export const CategoryTransactionsCard = ({
   const IconComponent = meta.svg;
 
   const numAmount = Number(transaction.amount) || 0;
-  const formattedValue = numAmount.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+  const formattedValue = maskValue(
+    numAmount.toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    })
+  );
 
   let formattedDate = "Data não informada";
   if (transaction.date) {

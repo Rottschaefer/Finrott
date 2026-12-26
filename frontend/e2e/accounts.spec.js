@@ -95,4 +95,30 @@ test.describe("Accounts page & AddAccountPopUp", () => {
     await expect(page.getByText("Banco Inter")).toBeVisible();
     await expect(page.getByText("R$ 2.500,75")).toBeVisible();
   });
+
+  test("Privacy mode eye toggle masks values across /accounts and /expenses without overflow", async ({
+    page,
+  }) => {
+    await page.goto("/accounts");
+    await expect(
+      page.getByRole("heading", { name: "Contas Bancárias" })
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Ocultar valores" }).click();
+    await expect(
+      page.getByRole("button", { name: "Mostrar valores" })
+    ).toBeVisible();
+    await expect(page.getByText("R$ ••••").first()).toBeVisible();
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+
+    await page.getByRole("button", { name: "Despesas" }).click();
+    await expect(page).toHaveURL(/\/expenses$/);
+    await expect(
+      page.getByRole("button", { name: "Mostrar valores" })
+    ).toBeVisible();
+    await expect(page.getByText("R$ ••••").first()).toBeVisible();
+
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+  });
 });

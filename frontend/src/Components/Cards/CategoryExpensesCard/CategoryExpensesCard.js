@@ -1,5 +1,6 @@
 import React from "react";
 import { getCategoryMeta } from "../../../Assets/categoriesIcons";
+import { usePrivacyMode } from "../../../utils/privacyMode";
 import {
   StyledCategoryCard,
   LeftSection,
@@ -20,14 +21,17 @@ export const CategoryExpensesCard = ({
   totalMonth = 0,
   isSelected = false,
 }) => {
+  const { maskValue } = usePrivacyMode();
   const numAmount = Number(amount.total_amount) || 0;
   const numTotal = Number(totalMonth) || 0;
   const percentage = numTotal > 0 ? ((numAmount / numTotal) * 100).toFixed(1) : "0";
 
-  const formattedValue = numAmount.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
+  const formattedValue = maskValue(
+    numAmount.toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    })
+  );
 
   const categoryName = amount.category || "Outros";
   const meta = getCategoryMeta(categoryName);
