@@ -8,6 +8,7 @@ import {
   getFixedTransactions,
   deleteTransaction,
   deleteFixedTransaction,
+  getPendingTransactionsSummary,
 } from "../../Requests/transactionsRequests";
 import { CategoryExpensesCard } from "../../Components/Cards/CategoryExpensesCard/CategoryExpensesCard";
 import { CategoryTransactionsCard } from "../../Components/Cards/CategoryTransactionsCard/CategoryTransactionsCard";
@@ -58,8 +59,15 @@ import {
   SplitDetailTitle,
   SplitDetailTotal,
   SplitTransactionsList,
+  PendingInboxBanner,
+  PendingBannerLeft,
+  PendingBannerIcon,
+  PendingBannerText,
+  PendingBannerTitle,
+  PendingBannerSubtitle,
+  PendingBannerButton,
 } from "./StyledExpenses";
-import { FaChevronLeft, FaChevronRight, FaPlus, FaReceipt } from "react-icons/fa6";
+import { FaChevronLeft, FaChevronRight, FaInbox, FaPlus, FaReceipt } from "react-icons/fa6";
 
 const MONTHS = [
   "",
@@ -103,6 +111,7 @@ export const ExpensesPage = () => {
   const [deletingFixedTransaction, setDeletingFixedTransaction] = useState(null);
   const [isDeletingFixed, setIsDeletingFixed] = useState(false);
   const [deleteFixedError, setDeleteFixedError] = useState("");
+  const [pendingSummary, setPendingSummary] = useState(null);
 
   // Fetch month summary data
   const fetchData = useCallback(
@@ -217,6 +226,25 @@ export const ExpensesPage = () => {
 
     fetchData(monthPage, yearPage);
   }, [token, fetchData, monthPage, yearPage, updatePage]);
+
+  // Fetch Pluggy pending transactions summary silently (hidden on 403 or 0)
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    const config = {
+      headers: {
+        Authorization: token,
+      },
+    };
+    getPendingTransactionsSummary(config).then((summary) => {
+      if (active) {
+        setPendingSummary(summary);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [token, updatePage]);
 
   // If a category was selected, update its split transactions on month change or update
   useEffect(() => {
@@ -390,6 +418,42 @@ export const ExpensesPage = () => {
               </PrimaryActionBtn>
             </TopActions>
           </TopNavBar>
+
+          {/* Option A: Pending Pluggy Transactions Banner (only shown when pending_count > 0) */}
+          {pendingSummary && pendingSummary.pending_count > 0 && (
+            <PendingInboxBanner data-testid="pending-inbox-banner">
+              <PendingBannerLeft>
+                <PendingBannerIcon aria-hidden="true">
+                  <FaInbox />
+                </PendingBannerIcon>
+                <PendingBannerText>
+                  <PendingBannerTitle>
+                    {pendingSummary.pending_count}{" "}
+                    {pendingSummary.pending_count === 1
+                      ? "transação pendente"
+                      : "transações pendentes"}
+                  </PendingBannerTitle>
+                  <PendingBannerSubtitle>
+                    Pluggy • aguardando revisão (
+                    {maskValue(
+                      Number(pendingSummary.total_amount || 0).toLocaleString(
+                        "pt-BR",
+                        { style: "currency", currency: "BRL" }
+                      )
+                    )}
+                    )
+                  </PendingBannerSubtitle>
+                </PendingBannerText>
+              </PendingBannerLeft>
+              <PendingBannerButton
+                type="button"
+                onClick={() => goToPage(navigate, "/expenses/pending")}
+              >
+                <span>Revisar</span>
+                <FaChevronRight />
+              </PendingBannerButton>
+            </PendingInboxBanner>
+          )}
 
           {/* Hero Summary Card */}
           <HeroSummaryCard>

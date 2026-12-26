@@ -48,6 +48,8 @@ PREFERRED_TABLE_ORDER: tuple[str, ...] = (
     "pluggy_items",
     "user_feature_flags",
     "transactions",
+    "transaction_items",
+    "pluggy_transactions",
     "fixed_transactions",
 )
 
@@ -60,6 +62,11 @@ RELATIONSHIP_LABELS: dict[tuple[str, str, str], str] = {
     ("users", "pluggy_items", "user_id"): "connects",
     ("users", "user_feature_flags", "user_id"): "configures",
     ("users", "transactions", "user_id"): "records",
+    ("users", "transaction_items", "user_id"): "owns",
+    ("transactions", "transaction_items", "transaction_id"): "contains",
+    ("pluggy_transactions", "transaction_items", "pluggy_transaction_id"): "sources",
+    ("users", "pluggy_transactions", "user_id"): "stages",
+    ("transactions", "pluggy_transactions", "imported_transaction_id"): "imports",
     ("users", "fixed_transactions", "user_id"): "schedules",
 }
 

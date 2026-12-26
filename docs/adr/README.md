@@ -8,6 +8,7 @@ This directory documents the significant architectural decisions made for **Finr
 | :--- | :--- | :--- | :--- |
 | [0001](./0001-user-scoped-database-feature-flags.md) | User-Scoped Database Feature Flags with Edge-Only Enforcement | Accepted | 2026-12-17 |
 | [0002](./0002-pluggy-transparent-hybrid-balance-sync.md) | Transparent Hybrid Pluggy Bank Balance Synchronization (Phase 1) | Accepted | 2026-12-17 |
+| [0003](./0003-pluggy-transaction-staging-and-bundles.md) | Pluggy Pending Transactions Staging & Unified Transaction Bundles | Accepted | 2026-12-26 |
 
 ## Status Legend
 

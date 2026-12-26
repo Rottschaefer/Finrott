@@ -18,6 +18,9 @@ vi.mock("../Requests/transactionsRequests", () => ({
   deleteTransaction: vi.fn(),
   updateFixedTransaction: vi.fn(),
   deleteFixedTransaction: vi.fn(),
+  getTransactionItems: vi.fn(() => Promise.resolve([])),
+  addTransactionItem: vi.fn(),
+  deleteTransactionItem: vi.fn(),
 }));
 
 describe("CRUD Modals and PopUps", () => {

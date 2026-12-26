@@ -2,7 +2,7 @@ import re
 from threading import Lock
 import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import Request
 import httpx
@@ -12,7 +12,24 @@ from app.config import Settings, settings
 # Pluggy apiKey expires after 2 hours (7200s); cache for 1h45m (6300s).
 API_KEY_CACHE_TTL_SECONDS = 6300.0
 MAX_ACCOUNT_PAGES = 20
+MAX_TRANSACTION_PAGES = 10
 _ITEM_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def _extract_next_cursor(next_value: Any) -> str | None:
+    """Extrai o cursor `after` retornado por `/v2/transactions` (URL completa ou token direto)."""
+    if not isinstance(next_value, str):
+        return None
+    cleaned = next_value.strip()
+    if not cleaned:
+        return None
+    if "?" in cleaned or "://" in cleaned:
+        parsed_qs = parse_qs(urlparse(cleaned).query)
+        after_values = parsed_qs.get("after")
+        if after_values and isinstance(after_values[0], str) and after_values[0].strip():
+            return after_values[0].strip()
+        return None
+    return cleaned
 
 
 def _validate_item_id(item_id: str) -> str:
@@ -211,6 +228,50 @@ class PluggyClient:
     def list_bank_accounts(self, item_id: str) -> list[dict[str, Any]]:
         """Lista contas do tipo BANK (corrente/poupança) de um Item com paginação."""
         return self.list_accounts(item_id, account_type="BANK")
+
+    def list_transactions(
+        self,
+        account_id: str,
+        *,
+        created_at_from: str | None = None,
+        date_from: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lista transações de uma conta via `/v2/transactions` com paginação por cursor limitada."""
+        clean_account_id = _validate_item_id(account_id)
+        if created_at_from and date_from:
+            raise ValueError("Cannot combine created_at_from and date_from")
+
+        transactions: list[dict[str, Any]] = []
+        seen_cursors: set[str] = set()
+        cursor: str | None = None
+
+        for _ in range(MAX_TRANSACTION_PAGES):
+            params: dict[str, Any] = {
+                "accountId": clean_account_id,
+            }
+            if created_at_from:
+                params["createdAtFrom"] = created_at_from
+            elif date_from:
+                params["dateFrom"] = date_from
+            if cursor is not None:
+                params["after"] = cursor
+
+            payload = self._request("GET", "/v2/transactions", params=params)
+            results = payload.get("results") or []
+            if not isinstance(results, list) or not results:
+                break
+
+            for tx in results:
+                if isinstance(tx, dict):
+                    transactions.append(tx)
+
+            next_cursor = _extract_next_cursor(payload.get("next"))
+            if not next_cursor or next_cursor in seen_cursors:
+                break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
+
+        return transactions
 
 
 def build_pluggy_client(app_settings: Settings = settings) -> PluggyClient | None:

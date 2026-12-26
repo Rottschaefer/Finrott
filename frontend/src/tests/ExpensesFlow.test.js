@@ -18,6 +18,10 @@ vi.mock("../Requests/transactionsRequests", () => ({
   addFixedTransaction: vi.fn(),
   updateTransaction: vi.fn(),
   updateFixedTransaction: vi.fn(),
+  getPendingTransactionsSummary: vi.fn(() => Promise.resolve(null)),
+  getTransactionItems: vi.fn(() => Promise.resolve([])),
+  addTransactionItem: vi.fn(),
+  deleteTransactionItem: vi.fn(),
 }));
 
 describe("ExpensesPage & TransactionsPerCategoryPage Flows", () => {

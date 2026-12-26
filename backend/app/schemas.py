@@ -437,3 +437,173 @@ class FixedTransactionUpdate(BaseModel):
                 "effective_until": parse_month_start(unwrapped["effective_until"]),
             }
         return unwrapped
+
+
+# ==========================================
+# Pending Pluggy Transactions & Bundles
+# ==========================================
+
+
+def _require_non_empty_text(value: str, field_name: str) -> str:
+    cleaned = " ".join(value.strip().split())
+    if not cleaned:
+        raise ValueError(f"{field_name} não pode ser vazio")
+    return cleaned
+
+
+def _require_positive_decimal(value: Decimal, field_name: str) -> Decimal:
+    if not value.is_finite() or value <= 0:
+        raise ValueError(f"{field_name} deve ser maior que zero")
+    return value.quantize(Decimal("0.01"))
+
+
+class TransactionBundleItemInput(BaseModel):
+    description: str
+    amount: Decimal
+    date: datetime | None = None
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str) -> str:
+        return _require_non_empty_text(value, "description")
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount(cls, value: Decimal) -> Decimal:
+        return _require_positive_decimal(value, "amount")
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_date(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "date" in data:
+            return {**data, "date": parse_datetime_value(data["date"])}
+        return data
+
+
+class TransactionBundleItemResponse(BaseModel):
+    id: int
+    transaction_id: int
+    pluggy_transaction_id: int | None = None
+    source: Literal["pluggy", "manual"]
+    description: str
+    amount: float
+    date: datetime
+    created_at: datetime
+
+
+class TransactionWithItemsResponse(BaseModel):
+    id: int | None = None
+    pluggy_id: str | None = None
+    description: str | None = None
+    currency_code: str | None = None
+    amount: float | None = None
+    date: datetime | None = None
+    category: str | None = None
+    category_id: str | None = None
+    account_pluggy_id: str | None = None
+    status: str | None = None
+    transaction_type: str | None = None
+    merchant_business_name: str | None = None
+    merchant_category: str | None = None
+    user_id: int
+    created_at: datetime
+    updated_at: datetime
+    items_count: int = 0
+    items: list[TransactionBundleItemResponse] | None = None
+
+
+class PendingTransactionResponse(BaseModel):
+    id: int
+    pluggy_transaction_id: str
+    pluggy_item_id: str
+    pluggy_account_id: str
+    account_type: str
+    account_name: str | None = None
+    description: str | None = None
+    description_raw: str | None = None
+    amount: float
+    currency_code: str | None = None
+    date: datetime
+    pluggy_status: str | None = None
+    operation_type: str | None = None
+    review_status: str
+    imported_transaction_id: int | None = None
+
+
+class PendingTransactionsSummaryResponse(BaseModel):
+    pending_count: int
+    total_amount: float
+
+
+class PendingTransactionsSyncResponse(BaseModel):
+    synced_items: int
+    synced_transactions: int
+    pending_count: int
+    errors: list[PluggySyncErrorItem]
+
+
+class PendingApproveInput(BaseModel):
+    description: str
+    amount: Decimal
+    date: datetime
+    category: str
+    category_id: str
+
+    @field_validator("description", "category", "category_id")
+    @classmethod
+    def validate_required_text(cls, value: str) -> str:
+        return _require_non_empty_text(value, "Campo obrigatório")
+
+    @field_validator("amount")
+    @classmethod
+    def validate_amount(cls, value: Decimal) -> Decimal:
+        return _require_positive_decimal(value, "amount")
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_date(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "date" in data:
+            return {**data, "date": parse_datetime_value(data["date"])}
+        return data
+
+
+class PendingIgnoreInput(BaseModel):
+    pending_ids: list[int] = Field(min_length=1)
+
+
+class PendingIgnoreResponse(BaseModel):
+    ignored_count: int
+
+
+class PendingBundleInput(BaseModel):
+    pending_ids: list[int] = Field(min_length=1)
+    description: str
+    category: str
+    category_id: str
+    date: datetime
+    amount: Decimal | None = None
+    manual_items: list[TransactionBundleItemInput] = Field(default_factory=list)
+
+    @field_validator("description", "category", "category_id")
+    @classmethod
+    def validate_required_text(cls, value: str) -> str:
+        return _require_non_empty_text(value, "Campo obrigatório")
+
+    @field_validator("amount")
+    @classmethod
+    def validate_optional_amount(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        return _require_positive_decimal(value, "amount")
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_date(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "date" in data:
+            return {**data, "date": parse_datetime_value(data["date"])}
+        return data
+
+
+class PendingAttachInput(BaseModel):
+    pending_ids: list[int] = Field(min_length=1)
+    target_transaction_id: int
