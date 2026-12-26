@@ -24,6 +24,12 @@ export const AccountsHeader = styled.div`
   border-bottom: 3px solid var(--border-beige);
 `;
 
+export const AccountsTitleRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+`;
+
 export const AccountsTitle = styled.h1`
   font-family: var(--font-pixel-display);
   font-size: 1.5rem;

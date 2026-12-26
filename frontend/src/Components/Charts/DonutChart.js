@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import styled from "styled-components";
 import { getCategoryMeta } from "../../Assets/categoriesIcons";
+import { usePrivacyMode } from "../../utils/privacyMode";
 
 const ChartWrapper = styled.div`
   display: flex;
@@ -114,6 +115,7 @@ const LegendDot = styled.span`
 
 export const DonutChart = ({ data = [], totalAmount = 0 }) => {
   const [hovered, setHovered] = useState(null);
+  const { maskValue } = usePrivacyMode();
 
   // Filter out zero/negative amounts
   const validData = data.filter((item) => Number(item.total_amount) > 0);
@@ -207,11 +209,13 @@ export const DonutChart = ({ data = [], totalAmount = 0 }) => {
             <>
               <CenterLabel>{activeItem.category}</CenterLabel>
               <CenterValue>
-                {activeItem.amount.toLocaleString("pt-BR", {
-                  style: "currency",
-                  currency: "BRL",
-                  maximumFractionDigits: 0,
-                })}
+                {maskValue(
+                  activeItem.amount.toLocaleString("pt-BR", {
+                    style: "currency",
+                    currency: "BRL",
+                    maximumFractionDigits: 0,
+                  })
+                )}
               </CenterValue>
               <CenterSub>{activeItem.percentage}%</CenterSub>
             </>
@@ -219,13 +223,15 @@ export const DonutChart = ({ data = [], totalAmount = 0 }) => {
             <>
               <CenterLabel>Total do Mês</CenterLabel>
               <CenterValue>
-                {total > 0
-                  ? total.toLocaleString("pt-BR", {
-                      style: "currency",
-                      currency: "BRL",
-                      maximumFractionDigits: 0,
-                    })
-                  : "R$ 0"}
+                {maskValue(
+                  total > 0
+                    ? total.toLocaleString("pt-BR", {
+                        style: "currency",
+                        currency: "BRL",
+                        maximumFractionDigits: 0,
+                      })
+                    : "R$ 0"
+                )}
               </CenterValue>
               <CenterSub>{slices.length} categorias</CenterSub>
             </>

@@ -31,6 +31,7 @@ These guidelines apply to every task in this repository. Keep changes minimal, t
 ## 3. Development Workflow & Quality Gates
 
 - Follow **TDD (Red → Green → Refactor)** for new features, edge cases, and security fixes.
+- **Figma-first for frontend / visual changes:** Before implementing UI changes in code, design or update the affected components and screens in [Finrott — Design Base](https://www.figma.com/design/f9y7tag1n1bZ1g4wQlyh3C/Finrott-%E2%80%94-Design-Base) and get user review (unless the user explicitly approves doing design and implementation in the same turn).
 - **Backend gate (`>= 85%` coverage + schema doc drift check):**
   `cd backend && uv run pytest -v --cov=app --cov-fail-under=85 && uv run python scripts/generate_db_schema_doc.py --check`
   *(If local `.env` overrides `CORS_ORIGINS`, pass `CORS_ORIGINS="http://localhost:3000,http://127.0.0.1:3000,https://finrott.vercel.app"`.)*

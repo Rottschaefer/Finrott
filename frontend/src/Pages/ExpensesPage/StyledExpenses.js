@@ -251,6 +251,12 @@ export const HeroLeft = styled.div`
   }
 `;
 
+export const HeroSubtitleRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+`;
+
 export const HeroSubtitle = styled.span`
   font-family: var(--font-pixel-mono);
   font-size: 0.72rem;

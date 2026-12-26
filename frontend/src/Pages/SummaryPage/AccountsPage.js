@@ -7,6 +7,7 @@ import { AccountCard } from "../../Components/Cards/AccountCard/AccountCard";
 import {
   StyledSummaryPage,
   AccountsHeader,
+  AccountsTitleRow,
   AccountsTitle,
   AccountsSubtitle,
   TotalsSummary,
@@ -20,7 +21,9 @@ import { AddingPlus } from "../../Components/AddingPlus/AddingPlus";
 import { AddAccountPopUp } from "../../Components/PopUps/AddAccountPopUp/AddAccountPopUp";
 import { EditAccountPopUp } from "../../Components/PopUps/EditAccountPopUp/EditAccountPopUp";
 import { Loading } from "../../Components/Loading/Loading";
+import { PrivacyToggle } from "../../Components/PrivacyToggle/PrivacyToggle";
 import { getStoredToken } from "../../utils/tokenStorage";
+import { usePrivacyMode } from "../../utils/privacyMode";
 import { FaBuildingColumns } from "react-icons/fa6";
 
 const formatCurrencyBrl = (value) =>
@@ -36,6 +39,7 @@ export const AccountsPage = () => {
   const [showAddAccountPopUp, setShowAddAccountPopUp] = useState(false);
   const [editingAccount, setEditingAccount] = useState(null);
   const [updatePage, setUpdatePage] = useState(false);
+  const { maskValue } = usePrivacyMode();
   const token = getStoredToken();
 
   useEffect(() => {
@@ -87,7 +91,10 @@ export const AccountsPage = () => {
     <StyledSummaryPage>
       <AccountsHeader>
         <div>
-          <AccountsTitle>Contas Bancárias</AccountsTitle>
+          <AccountsTitleRow>
+            <AccountsTitle>Contas Bancárias</AccountsTitle>
+            <PrivacyToggle />
+          </AccountsTitleRow>
           <AccountsSubtitle>
             Gerencie seus saldos e contas conectadas
           </AccountsSubtitle>
@@ -96,11 +103,11 @@ export const AccountsPage = () => {
           <TotalsSummary>
             <TotalStatBox>
               <TotalStatLabel>Saldo Total</TotalStatLabel>
-              <TotalStatValue>{formatCurrencyBrl(totalBalance)}</TotalStatValue>
+              <TotalStatValue>{maskValue(formatCurrencyBrl(totalBalance))}</TotalStatValue>
             </TotalStatBox>
             <TotalStatBox>
               <TotalStatLabel>Faturas Abertas</TotalStatLabel>
-              <TotalStatValue $accent>{formatCurrencyBrl(totalOpenBills)}</TotalStatValue>
+              <TotalStatValue $accent>{maskValue(formatCurrencyBrl(totalOpenBills))}</TotalStatValue>
             </TotalStatBox>
           </TotalsSummary>
         )}
