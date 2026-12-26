@@ -24,6 +24,8 @@ def test_render_schema_section_covers_all_sqlmodel_tables():
     for table_name in SQLModel.metadata.tables:
         assert f"    {table_name} {{" in rendered
         assert f"| `{table_name}` |" in rendered
+    assert "`user_id -> users.id (CASCADE)`" in rendered
+    assert "`bank_id -> banks.id (SET NULL)`" in rendered
 
 
 def test_sync_schema_doc_detects_and_fixes_drift(tmp_path: Path):

@@ -30,11 +30,11 @@ def month_date_bounds(year: int, month: int) -> tuple[datetime, datetime]:
     return start, end
 
 
-def get_owned_transaction(session: Session, transaction_id: int, user_id_str: str) -> Transaction:
+def get_owned_transaction(session: Session, transaction_id: int, user_id: int) -> Transaction:
     transaction = session.exec(
         select(Transaction).where(
             Transaction.id == transaction_id,
-            Transaction.user_id == user_id_str,
+            Transaction.user_id == user_id,
         )
     ).first()
     if not transaction:
@@ -51,10 +51,9 @@ def list_transactions(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> list[Transaction]:
-    user_id_str = str(current_user.id)
     statement = (
         select(Transaction)
-        .where(Transaction.user_id == user_id_str)
+        .where(Transaction.user_id == current_user.id)
         .order_by(desc(Transaction.date), desc(Transaction.id))
     )
     return list(session.exec(statement).all())
@@ -66,7 +65,7 @@ def get_transaction(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> Transaction:
-    return get_owned_transaction(session, transaction_id, str(current_user.id))
+    return get_owned_transaction(session, transaction_id, current_user.id)
 
 
 @router.post("/transactions", status_code=status.HTTP_201_CREATED)
@@ -80,7 +79,6 @@ def create_transactions(
     Cria uma única transação (retornando o objeto) ou múltiplas em lote (retornando a lista),
     mantendo o mesmo contrato de `TransactionsController#create` do Rails.
     """
-    user_id_str = str(current_user.id)
     now = utc_now()
     created: list[Transaction] = []
 
@@ -98,7 +96,7 @@ def create_transactions(
             transaction_type=item.transaction_type,
             merchant_business_name=item.merchant_business_name,
             merchant_category=item.merchant_category,
-            user_id=user_id_str,
+            user_id=current_user.id,
             created_at=now,
             updated_at=now,
         )
@@ -120,7 +118,7 @@ def update_transaction(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> Transaction:
-    tx = get_owned_transaction(session, transaction_id, str(current_user.id))
+    tx = get_owned_transaction(session, transaction_id, current_user.id)
     update_data = payload.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(tx, key, value)
@@ -138,7 +136,7 @@ def delete_transaction(
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ) -> Response:
-    tx = get_owned_transaction(session, transaction_id, str(current_user.id))
+    tx = get_owned_transaction(session, transaction_id, current_user.id)
     session.delete(tx)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -159,7 +157,7 @@ def get_amounts_per_category(
     statement = (
         select(Transaction.category_id, Transaction.category, total_col)
         .where(
-            Transaction.user_id == str(current_user.id),
+            Transaction.user_id == current_user.id,
             Transaction.date >= start,
             Transaction.date < end,
         )
@@ -192,7 +190,7 @@ def get_transactions_per_category(
     statement = (
         select(Transaction)
         .where(
-            Transaction.user_id == str(current_user.id),
+            Transaction.user_id == current_user.id,
             Transaction.category_id == category_id,
             Transaction.date >= start,
             Transaction.date < end,

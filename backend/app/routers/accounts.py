@@ -264,7 +264,13 @@ def resolve_or_create_bank(
     sem precisar alterar as colunas da tabela `accounts` no PostgreSQL de produção.
     """
     if bank_id is not None:
-        return session.get(Bank, bank_id)
+        bank = session.get(Bank, bank_id)
+        if not bank:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Bank not found",
+            )
+        return bank
 
     if not primary_color:
         return None
