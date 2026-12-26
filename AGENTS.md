@@ -25,13 +25,14 @@ These guidelines apply to every task in this repository. Keep changes minimal, t
 
 - Keep cash assets (`accounts`) and liabilities (`credit_cards`) in separate tables; never mix credit card debt into `accounts.balance`.
 - Write all Alembic migrations idempotently in both `upgrade()` and `downgrade()` by inspecting existing tables, columns, and indexes first (tests run migrations against partial SQLite schemas as well as Postgres).
+- Regenerate [docs/database.md](./docs/database.md) whenever `backend/app/models.py` or Alembic migrations change (`cd backend && uv run python scripts/generate_db_schema_doc.py`). Drift is verified automatically by `backend/tests/test_db_schema_doc.py` and `--check`.
 - Prefer lifespan-managed clients on `app.state` (e.g. `app.state.pluggy_client`) over module-level mutable caches.
 
 ## 3. Development Workflow & Quality Gates
 
 - Follow **TDD (Red → Green → Refactor)** for new features, edge cases, and security fixes.
-- **Backend gate (`>= 85%` coverage):**
-  `cd backend && uv run pytest -v --cov=app --cov-fail-under=85`
+- **Backend gate (`>= 85%` coverage + schema doc drift check):**
+  `cd backend && uv run pytest -v --cov=app --cov-fail-under=85 && uv run python scripts/generate_db_schema_doc.py --check`
   *(If local `.env` overrides `CORS_ORIGINS`, pass `CORS_ORIGINS="http://localhost:3000,http://127.0.0.1:3000,https://finrott.vercel.app"`.)*
 - **Frontend gate (`>= 80%` statements/lines + audit + build):**
   `cd frontend && npm audit --audit-level=high && npm run test:coverage && npm run build`

@@ -6,6 +6,8 @@ Finrott is a personal finance and expense tracking web application built as a fu
 
 - **Web Application (Vercel):** https://finrott.vercel.app
 - **Application Requirements & Product Roadmap:** [REQUIREMENTS.md](./REQUIREMENTS.md)
+- **Database Schema (auto-generated):** [docs/database.md](./docs/database.md)
+- **Agent Engineering & Security Guidelines:** [AGENTS.md](./AGENTS.md)
 - **Architecture Decision Records (ADRs):** [docs/adr/](./docs/adr/README.md)
 
 ---
@@ -58,15 +60,20 @@ flowchart LR
 
 ```text
 Finrott/
+├── AGENTS.md                        # Mandatory engineering, security, and DB workflow rules
 ├── docker-compose.yml               # Local PostgreSQL 16 container with persistent volume
 ├── README.md                        # Monorepo architecture, setup, and deployment guide
 ├── REQUIREMENTS.md                  # Product requirements, domain rules, quality gates, and roadmap
+├── docs/
+│   ├── database.md                  # Auto-generated ER diagram, constraints, and migration history
+│   └── adr/                         # Architecture Decision Records (English)
 ├── frontend/                        # React + Vite single-page application
 │   ├── .nvmrc                       # Pins Node.js 24 for local development
 │   ├── index.html                   # Vite HTML entry point
 │   ├── package.json                 # Frontend dependencies, scripts, and engines.node (24.x)
 │   ├── vercel.json                  # SPA client-side routing rewrite rules
 │   ├── vite.config.js               # Vite build, JSX loader, and Vitest configuration
+│   ├── e2e/                         # Playwright E2E and visual regression specs
 │   └── src/
 │       ├── App.js                   # Root layout and navigation shell
 │       ├── constants.js             # API base URL configuration
@@ -76,6 +83,7 @@ Finrott/
 │       ├── Pages/                   # Route views (Login, SignUp, Expenses, Accounts, Category)
 │       ├── Requests/                # Axios API client modules
 │       ├── Routes/                  # React Router configuration and navigation helpers
+│       ├── utils/                   # Color presets, currency formatting, caching, and token helpers
 │       └── tests/                   # Vitest component, auth, and router integration tests
 └── backend/                         # Python 3.12 + FastAPI REST API
     ├── .python-version              # Pins Python 3.12
@@ -84,103 +92,43 @@ Finrott/
     ├── Procfile                     # Heroku web process definition (Uvicorn)
     ├── pyproject.toml               # Python project metadata, dependencies, and pytest config
     ├── uv.lock                      # Deterministic dependency lockfile consumed by uv and Heroku
+    ├── alembic/                     # Idempotent SQLModel schema migrations (0001..0004)
+    ├── scripts/
+    │   └── generate_db_schema_doc.py# Auto-generates docs/database.md from SQLModel.metadata
     ├── app/
     │   ├── main.py                  # FastAPI application entrypoint, lifespan, CORS, and /up
     │   ├── config.py                # Environment settings and DATABASE_URL normalization
     │   ├── database.py              # SQLModel engine and per-request session dependency
-    │   ├── security.py              # Bcrypt hashing, JWT encoding/decoding, and auth guard
+    │   ├── feature_flags.py         # Per-user database feature flags (FeatureFlag enum)
+    │   ├── rate_limit.py            # Request rate limiting helpers
+    │   ├── security.py              # Bcrypt hashing, JWT encoding/decoding, and APIKeyHeader guard
     │   ├── models.py                # SQLModel database table definitions
-    │   ├── schemas.py               # Pydantic request/response schemas
+    │   ├── schemas.py               # Pydantic request/response schemas and input validation
+    │   ├── services/                # Pluggy API client and account/credit card sync services
     │   └── routers/
     │       ├── auth.py              # Login with credentials or existing JWT token
     │       ├── users.py             # User registration and authenticated profile (/users/me)
-    │       ├── accounts.py          # User bank accounts CRUD merged with bank visual metadata
+    │       ├── banks.py             # Shared financial institution visual metadata CRUD
+    │       ├── accounts.py          # Accounts, credit card summaries, Pluggy sync, and customization
     │       ├── transactions.py      # Variable transactions CRUD and monthly category aggregations
     │       └── fixed_transactions.py# Recurring monthly expenses CRUD and total aggregation
-    └── tests/
-        ├── conftest.py              # Isolated in-memory SQLite session and TestClient fixtures
-        ├── test_auth_users.py       # Registration, login, JWT/bcrypt compatibility, and auth checks
-        ├── test_accounts.py         # Account CRUD, card color association, and user isolation
-        └── test_transactions.py     # Single/batch transactions, monthly aggregations, and anti-IDOR
+    └── tests/                       # Pytest suite (auth, accounts, Pluggy sync, schema drift, etc.)
 ```
 
 ---
 
 ## Database Schema
 
-The PostgreSQL database stores users, bank metadata, user accounts, variable dated transactions, and recurring fixed monthly transactions. All multi-tenant queries enforce strict filtering by the authenticated user ID.
+The full, **auto-generated** entity-relationship diagram, constraints table, domain invariants, and Alembic migration history live in [docs/database.md](./docs/database.md).
 
-```mermaid
-erDiagram
-    users {
-        int id PK
-        varchar name
-        varchar email UK
-        varchar password_digest
-        timestamp created_at
-        timestamp updated_at
-    }
+Core tables include `users`, `banks`, `accounts`, `credit_cards`, `pluggy_items`, `user_feature_flags`, `transactions`, and `fixed_transactions`. All multi-tenant queries filter strictly by the authenticated `user_id`, and cash assets (`accounts`) stay separated from credit card liabilities (`credit_cards`).
 
-    banks {
-        int id PK
-        varchar name
-        varchar primary_color
-        varchar institution_url
-        varchar institution_image_url
-        timestamp created_at
-        timestamp updated_at
-    }
+Whenever `backend/app/models.py` or Alembic migrations change, regenerate the schema doc:
 
-    accounts {
-        int id PK
-        int user_id FK
-        int bank_id FK
-        varchar bank_name
-        float balance
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    transactions {
-        int id PK
-        varchar user_id FK
-        varchar pluggy_id
-        text description
-        varchar currency_code
-        numeric amount
-        timestamp date
-        varchar category
-        varchar category_id
-        varchar account_pluggy_id
-        varchar status
-        varchar transaction_type
-        varchar merchant_business_name
-        varchar merchant_category
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    fixed_transactions {
-        int id PK
-        varchar user_id FK
-        varchar category
-        varchar description
-        float amount
-        varchar date
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    users ||--o{ accounts : "owns"
-    banks |o--o{ accounts : "styles"
-    users ||--o{ transactions : "records"
-    users ||--o{ fixed_transactions : "schedules"
+```bash
+cd backend
+uv run python scripts/generate_db_schema_doc.py
 ```
-
-### Schema Notes
-- **`users`:** Stores lowercase-normalized unique emails and `bcrypt` password hashes (`password_digest`).
-- **`accounts` and `banks`:** Each account belongs to a user (`accounts.user_id`) and optionally links to a `banks` row (`accounts.bank_id`) via a `LEFT OUTER JOIN` to resolve visual card attributes such as `primary_color` without duplicating institution metadata.
-- **`transactions` vs. `fixed_transactions`:** Variable transactions are queried within `[month_start, next_month_start)` bounds on `transactions.date` and aggregated per `(category_id, category)`, whereas `fixed_transactions` represent recurring monthly commitments summed across active records for the user.
 
 ---
 
@@ -194,9 +142,15 @@ All endpoints except `GET /up`, `POST /users`, and credential-based `POST /auth/
 | `POST` | `/users` | Public | Register a new user and return a signed JWT |
 | `GET` | `/users/me` | Required | Retrieve the authenticated user's public profile |
 | `POST` | `/auth/login` | Public / Token | Authenticate via credentials or refresh session via `Authorization` header |
-| `GET` | `/accounts` | Required | List authenticated user's accounts joined with bank color metadata |
+| `GET` | `/accounts` | Required | List authenticated user's accounts (with synced credit card summaries) and effective name/color metadata |
 | `POST` | `/accounts` | Required | Create a bank account for the authenticated user |
-| `GET / PUT / DELETE` | `/accounts/{account_id}` | Required | Retrieve, update, or delete an account owned by the user |
+| `POST` | `/accounts/sync` | Required | Trigger an immediate Pluggy sync for the user's connected items (gated by `pluggy_sync`) |
+| `GET / POST` | `/accounts/connections` | Required | List or register Pluggy item connections owned by the user |
+| `DELETE` | `/accounts/connections/{connection_id}` | Required | Disconnect a Pluggy item and remove its synced accounts and credit cards |
+| `PUT / PATCH / DELETE` | `/accounts/credit-items/{pluggy_item_id}` | Required | Customize (`custom_name`, `custom_primary_color`) or delete a credit-only Pluggy item |
+| `GET / PUT / PATCH / DELETE` | `/accounts/{account_id}` | Required | Retrieve, update/customize, or delete an account owned by the user |
+| `GET / POST` | `/banks` | Required | List or create shared bank visual metadata records |
+| `GET / PUT / PATCH / DELETE` | `/banks/{bank_id}` | Required | Retrieve, update, or delete a shared bank metadata record |
 | `GET` | `/transactions` | Required | List all variable transactions belonging to the authenticated user |
 | `POST` | `/transactions` | Required | Create a single transaction or a batch (`{ transactions: [...] }`) |
 | `GET / PUT / DELETE` | `/transactions/{transaction_id}` | Required | Retrieve, update, or delete a transaction owned by the user |
