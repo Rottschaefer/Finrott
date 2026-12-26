@@ -155,6 +155,7 @@ class PluggyItem(SQLModel, table=True):
     connector_id: int | None = None
     connector_name: str | None = None
     last_synced_at: NaiveDatetime | None = None
+    last_transactions_synced_at: NaiveDatetime | None = None
     last_sync_status: str | None = None
     last_sync_error: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     created_at: NaiveDatetime = Field(default_factory=utc_now)
@@ -212,5 +213,99 @@ class FixedTransaction(SQLModel, table=True):
     series_id: str | None = Field(default=None, index=True)
     effective_from: DateType | None = Field(default=None, index=True)
     effective_until: DateType | None = Field(default=None, index=True)
+    created_at: NaiveDatetime = Field(default_factory=utc_now)
+    updated_at: NaiveDatetime = Field(default_factory=utc_now)
+
+
+class PluggyTransaction(SQLModel, table=True):
+    """Tabela `pluggy_transactions` — área de staging/inbox de saídas sincronizadas da Pluggy."""
+
+    __tablename__ = "pluggy_transactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "pluggy_transaction_id", name="uq_pluggy_tx_user_pluggy_id"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_pluggy_transactions_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    pluggy_transaction_id: str = Field(index=True)
+    pluggy_item_id: str = Field(index=True)
+    pluggy_account_id: str = Field(index=True)
+    account_type: str
+    account_name: str | None = None
+    description: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    description_raw: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    amount: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+    currency_code: str | None = Field(default="BRL")
+    date: NaiveDatetime
+    pluggy_status: str | None = None
+    transaction_type: str | None = None
+    operation_type: str | None = None
+    review_status: str = Field(default="pending", index=True)
+    imported_transaction_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey(
+                "transactions.id",
+                name="fk_pluggy_transactions_imported_tx_id",
+                ondelete="SET NULL",
+            ),
+            nullable=True,
+            index=True,
+        ),
+    )
+    created_at: NaiveDatetime = Field(default_factory=utc_now)
+    updated_at: NaiveDatetime = Field(default_factory=utc_now)
+
+
+class TransactionItem(SQLModel, table=True):
+    """Tabela `transaction_items` — sub-itens unificados de pacotes (Pluggy ou manuais)."""
+
+    __tablename__ = "transaction_items"
+
+    id: int | None = Field(default=None, primary_key=True)
+    user_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("users.id", name="fk_transaction_items_user_id_users", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
+    transaction_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey(
+                "transactions.id",
+                name="fk_transaction_items_transaction_id",
+                ondelete="CASCADE",
+            ),
+            nullable=False,
+            index=True,
+        )
+    )
+    pluggy_transaction_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey(
+                "pluggy_transactions.id",
+                name="fk_transaction_items_pluggy_tx_id",
+                ondelete="SET NULL",
+            ),
+            nullable=True,
+            index=True,
+        ),
+    )
+    description: str = Field(sa_column=Column(Text, nullable=False))
+    amount: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+    date: NaiveDatetime
     created_at: NaiveDatetime = Field(default_factory=utc_now)
     updated_at: NaiveDatetime = Field(default_factory=utc_now)

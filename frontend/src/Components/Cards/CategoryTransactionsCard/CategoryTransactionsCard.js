@@ -10,6 +10,7 @@ import {
   DescriptionColumn,
   TransactionDesc,
   TransactionMeta,
+  BundleBadge,
   AmountText,
   BackInfo,
   BackDate,
@@ -91,6 +92,9 @@ export const CategoryTransactionsCard = ({
                 <TransactionDesc>{transaction.description || "Sem descrição"}</TransactionDesc>
                 <TransactionMeta>
                   <span>{transaction.category}</span>
+                  {Number(transaction.items_count) > 1 && (
+                    <BundleBadge>{transaction.items_count} itens</BundleBadge>
+                  )}
                 </TransactionMeta>
               </DescriptionColumn>
             </FrontLeft>

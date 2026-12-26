@@ -151,6 +151,12 @@ export async function setupMockApi(page, initialState = {}) {
       : isEmpty
         ? []
         : cloneItems(DEFAULT_ACCOUNTS),
+    pendingTransactions: Array.isArray(initialState.pendingTransactions)
+      ? cloneItems(initialState.pendingTransactions)
+      : [],
+    transactionItems: Array.isArray(initialState.transactionItems)
+      ? cloneItems(initialState.transactionItems)
+      : [],
     nextId: initialState.nextId || 1000,
   };
 
@@ -266,12 +272,285 @@ export async function setupMockApi(page, initialState = {}) {
       const categoryId = decodeURIComponent(
         path.slice('/categories/transactions/'.length)
       );
-      const transactionsPerCategory = state.transactions.filter(
-        (tx) =>
-          String(tx.category_id) === String(categoryId) &&
-          matchesMonthYear(tx.date, monthParam, yearParam)
-      );
+      const transactionsPerCategory = state.transactions
+        .filter(
+          (tx) =>
+            String(tx.category_id) === String(categoryId) &&
+            matchesMonthYear(tx.date, monthParam, yearParam)
+        )
+        .map((tx) => ({
+          ...tx,
+          items_count: state.transactionItems.filter(
+            (i) => String(i.transaction_id) === String(tx.id)
+          ).length,
+        }));
       return json(200, { transactionsPerCategory });
+    }
+
+    // Pending Pluggy transactions inbox (MUST precede /transactions/:id routes)
+    if (method === 'GET' && path === '/transactions/pending/summary') {
+      const pendingRows = state.pendingTransactions.filter(
+        (p) => p.review_status === 'pending'
+      );
+      const total = pendingRows.reduce(
+        (sum, p) => sum + (Number(p.amount) || 0),
+        0
+      );
+      return json(200, {
+        pending_count: pendingRows.length,
+        total_amount: total,
+      });
+    }
+
+    if (method === 'GET' && path === '/transactions/pending') {
+      return json(
+        200,
+        state.pendingTransactions.filter((p) => p.review_status === 'pending')
+      );
+    }
+
+    if (method === 'POST' && path === '/transactions/pending/sync') {
+      const pendingCount = state.pendingTransactions.filter(
+        (p) => p.review_status === 'pending'
+      ).length;
+      return json(200, {
+        synced_items: 1,
+        synced_transactions: 0,
+        pending_count: pendingCount,
+        errors: [],
+      });
+    }
+
+    if (method === 'POST' && path === '/transactions/pending/ignore') {
+      const ids = new Set((payload.pending_ids || []).map(String));
+      let ignored = 0;
+      for (const p of state.pendingTransactions) {
+        if (ids.has(String(p.id))) {
+          p.review_status = 'ignored';
+          ignored += 1;
+        }
+      }
+      return json(200, { ignored_count: ignored });
+    }
+
+    if (method === 'POST' && path === '/transactions/pending/bundle') {
+      const ids = new Set((payload.pending_ids || []).map(String));
+      const matched = state.pendingTransactions.filter((p) =>
+        ids.has(String(p.id))
+      );
+      const manualItems = Array.isArray(payload.manual_items)
+        ? payload.manual_items
+        : [];
+      const sum =
+        payload.amount !== undefined
+          ? Number(payload.amount)
+          : matched.reduce((s, p) => s + Number(p.amount || 0), 0) +
+            manualItems.reduce((s, m) => s + Number(m.amount || 0), 0);
+      const txId = state.nextId++;
+      const tx = {
+        id: txId,
+        description: payload.description || 'Pacote',
+        amount: sum,
+        category: payload.category || 'Outros',
+        category_id: String(payload.category_id || 'outros'),
+        date: payload.date || '2026-12-15',
+        is_a_fixed_transaction: false,
+      };
+      state.transactions.push(tx);
+      const createdItems = [];
+      for (const p of matched) {
+        p.review_status = 'imported';
+        p.imported_transaction_id = txId;
+        const item = {
+          id: state.nextId++,
+          transaction_id: txId,
+          pluggy_transaction_id: p.id,
+          source: 'pluggy',
+          description: p.description,
+          amount: Number(p.amount),
+          date: p.date,
+          created_at: p.date,
+        };
+        state.transactionItems.push(item);
+        createdItems.push(item);
+      }
+      for (const m of manualItems) {
+        const item = {
+          id: state.nextId++,
+          transaction_id: txId,
+          pluggy_transaction_id: null,
+          source: 'manual',
+          description: m.description,
+          amount: Number(m.amount),
+          date: m.date || tx.date,
+          created_at: tx.date,
+        };
+        state.transactionItems.push(item);
+        createdItems.push(item);
+      }
+      return json(201, {
+        ...tx,
+        items_count: createdItems.length,
+        items: createdItems,
+      });
+    }
+
+    if (method === 'POST' && path === '/transactions/pending/attach') {
+      const ids = new Set((payload.pending_ids || []).map(String));
+      const tx = state.transactions.find(
+        (t) => String(t.id) === String(payload.target_transaction_id)
+      );
+      if (!tx) return json(404, { detail: 'Transaction not found' });
+      const existing = state.transactionItems.filter(
+        (i) => String(i.transaction_id) === String(tx.id)
+      );
+      if (existing.length === 0) {
+        state.transactionItems.push({
+          id: state.nextId++,
+          transaction_id: tx.id,
+          pluggy_transaction_id: null,
+          source: 'manual',
+          description: tx.description,
+          amount: Number(tx.amount),
+          date: tx.date,
+          created_at: tx.date,
+        });
+      }
+      for (const p of state.pendingTransactions) {
+        if (ids.has(String(p.id))) {
+          p.review_status = 'imported';
+          p.imported_transaction_id = tx.id;
+          state.transactionItems.push({
+            id: state.nextId++,
+            transaction_id: tx.id,
+            pluggy_transaction_id: p.id,
+            source: 'pluggy',
+            description: p.description,
+            amount: Number(p.amount),
+            date: p.date,
+            created_at: p.date,
+          });
+        }
+      }
+      const items = state.transactionItems.filter(
+        (i) => String(i.transaction_id) === String(tx.id)
+      );
+      tx.amount = items.reduce((s, i) => s + Number(i.amount), 0);
+      return json(200, { ...tx, items_count: items.length, items });
+    }
+
+    const approveMatch = path.match(/^\/transactions\/pending\/(\d+)\/approve$/);
+    if (method === 'POST' && approveMatch) {
+      const pid = approveMatch[1];
+      const p = state.pendingTransactions.find((r) => String(r.id) === pid);
+      if (!p) return json(404, { detail: 'Pending transaction not found' });
+      const txId = state.nextId++;
+      const tx = {
+        id: txId,
+        description: payload.description || p.description,
+        amount: Number(payload.amount ?? p.amount),
+        category: payload.category || 'Outros',
+        category_id: String(payload.category_id || 'outros'),
+        date: payload.date || p.date,
+        is_a_fixed_transaction: false,
+      };
+      state.transactions.push(tx);
+      const item = {
+        id: state.nextId++,
+        transaction_id: txId,
+        pluggy_transaction_id: p.id,
+        source: 'pluggy',
+        description: tx.description,
+        amount: tx.amount,
+        date: tx.date,
+        created_at: tx.date,
+      };
+      state.transactionItems.push(item);
+      p.review_status = 'imported';
+      p.imported_transaction_id = txId;
+      return json(201, { ...tx, items_count: 1, items: [item] });
+    }
+
+    if (method === 'GET' && path === '/transactions') {
+      const list = state.transactions
+        .filter((tx) => matchesMonthYear(tx.date, monthParam, yearParam))
+        .map((tx) => ({
+          ...tx,
+          items_count: state.transactionItems.filter(
+            (i) => String(i.transaction_id) === String(tx.id)
+          ).length,
+        }));
+      return json(200, list);
+    }
+
+    const txItemsMatch = path.match(/^\/transactions\/(\d+)\/items$/);
+    if (txItemsMatch) {
+      const txId = txItemsMatch[1];
+      const tx = state.transactions.find((t) => String(t.id) === txId);
+      if (!tx) return json(404, { detail: 'Transaction not found' });
+      if (method === 'GET') {
+        return json(
+          200,
+          state.transactionItems.filter(
+            (i) => String(i.transaction_id) === txId
+          )
+        );
+      }
+      if (method === 'POST') {
+        const existing = state.transactionItems.filter(
+          (i) => String(i.transaction_id) === txId
+        );
+        if (existing.length === 0) {
+          state.transactionItems.push({
+            id: state.nextId++,
+            transaction_id: tx.id,
+            pluggy_transaction_id: null,
+            source: 'manual',
+            description: tx.description,
+            amount: Number(tx.amount),
+            date: tx.date,
+            created_at: tx.date,
+          });
+        }
+        state.transactionItems.push({
+          id: state.nextId++,
+          transaction_id: tx.id,
+          pluggy_transaction_id: null,
+          source: 'manual',
+          description: payload.description || 'Item',
+          amount: Number(payload.amount || 0),
+          date: payload.date || tx.date,
+          created_at: tx.date,
+        });
+        const items = state.transactionItems.filter(
+          (i) => String(i.transaction_id) === txId
+        );
+        tx.amount = items.reduce((s, i) => s + Number(i.amount), 0);
+        return json(201, { ...tx, items_count: items.length, items });
+      }
+    }
+
+    const txItemDeleteMatch = path.match(/^\/transactions\/(\d+)\/items\/(\d+)$/);
+    if (method === 'DELETE' && txItemDeleteMatch) {
+      const [, txId, itemId] = txItemDeleteMatch;
+      const tx = state.transactions.find((t) => String(t.id) === txId);
+      if (!tx) return json(404, { detail: 'Transaction not found' });
+      const items = state.transactionItems.filter(
+        (i) => String(i.transaction_id) === txId
+      );
+      if (items.length <= 1) {
+        return json(422, {
+          detail: 'Não é possível remover o último item do pacote; exclua a transação.',
+        });
+      }
+      state.transactionItems = state.transactionItems.filter(
+        (i) => String(i.id) !== itemId
+      );
+      const remaining = state.transactionItems.filter(
+        (i) => String(i.transaction_id) === txId
+      );
+      tx.amount = remaining.reduce((s, i) => s + Number(i.amount), 0);
+      return json(200, { ...tx, items_count: remaining.length, items: remaining });
     }
 
     if (method === 'POST' && path === '/transactions') {

@@ -488,3 +488,101 @@ export const SplitTransactionsList = styled.div`
   gap: 0.75rem;
   margin-top: 0.5rem;
 `;
+
+export const PendingInboxBanner = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.25rem;
+  background: var(--bg-surface, #380916);
+  border: 3px solid var(--border-gold, #E5C07B);
+  outline: 2px solid #22050C;
+  box-shadow: 4px 4px 0px #22050C;
+
+  @media (min-width: 768px) {
+    padding: 0.95rem 1.35rem;
+    margin-bottom: 1.5rem;
+  }
+`;
+
+export const PendingBannerLeft = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+`;
+
+export const PendingBannerIcon = styled.div`
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(229, 192, 123, 0.14);
+  border: 2px solid var(--border-gold, #E5C07B);
+  color: var(--border-gold, #E5C07B);
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+`;
+
+export const PendingBannerText = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+`;
+
+export const PendingBannerTitle = styled.span`
+  font-family: var(--font-pixel-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--border-gold, #E5C07B);
+  text-shadow: 1px 1px 0px #22050C;
+`;
+
+export const PendingBannerSubtitle = styled.span`
+  font-family: var(--font-pixel-mono);
+  font-size: 0.72rem;
+  color: var(--text-tertiary, #D6BC8B);
+`;
+
+export const PendingBannerButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.85rem;
+  background: var(--border-gold, #E5C07B);
+  color: #22050C;
+  border: 2px solid #22050C;
+  box-shadow: 3px 3px 0px #22050C;
+  font-family: var(--font-pixel-display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.1s, box-shadow 0.1s, background 0.1s;
+
+  &:hover {
+    background: #FFF6D6;
+  }
+
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px #22050C;
+  }
+
+  svg {
+    width: 11px;
+    height: 11px;
+  }
+`;

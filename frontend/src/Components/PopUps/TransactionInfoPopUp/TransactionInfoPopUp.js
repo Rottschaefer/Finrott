@@ -15,6 +15,9 @@ import {
   updateTransaction,
   updateFixedTransaction,
   deleteFixedTransaction,
+  getTransactionItems,
+  addTransactionItem,
+  deleteTransactionItem,
 } from "../../../Requests/transactionsRequests.js";
 import { Loading } from "../../Loading/Loading.js";
 import { MonthYearPicker } from "../../MonthYearPicker/MonthYearPicker.js";
@@ -22,6 +25,7 @@ import { useLocation } from "react-router-dom";
 import { RootPopUp } from "../RootPopUp/RootPopUp.js";
 import { parseBrlAmount } from "../../../utils/currency.js";
 import { getStoredToken } from "../../../utils/tokenStorage.js";
+import { usePrivacyMode } from "../../../utils/privacyMode.js";
 import styled from "styled-components";
 
 const ErrorText = styled.p`
@@ -41,6 +45,80 @@ const FieldHint = styled.span`
   font-family: var(--font-pixel-mono);
   font-size: 0.72rem;
   color: var(--text-tertiary, #D6BC8B);
+`;
+
+const BundleSection = styled.div`
+  border-top: 2px dashed rgba(234, 215, 179, 0.35);
+  padding-top: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+`;
+
+const BundleList = styled.div`
+  background: var(--bg-surface, #380916);
+  border: 2px solid var(--border-subtle, #8A5B63);
+  padding: 0.55rem 0.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 160px;
+  overflow-y: auto;
+`;
+
+const BundleRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font-family: var(--font-pixel-mono);
+  font-size: 0.74rem;
+  color: var(--text-primary, #F4E6C8);
+`;
+
+const BundleBadgeTag = styled.span`
+  font-size: 0.6rem;
+  font-weight: 700;
+  padding: 0.06rem 0.28rem;
+  border: 1px solid ${(props) => (props.manual ? "#EAD7B3" : "#E5C07B")};
+  color: ${(props) => (props.manual ? "#F4E6C8" : "#E5C07B")};
+  text-transform: uppercase;
+  flex-shrink: 0;
+`;
+
+const BundleMiniToggle = styled.button`
+  background: transparent;
+  border: none;
+  padding: 0.15rem 0;
+  color: var(--text-tertiary, #D6BC8B);
+  font-family: var(--font-pixel-mono);
+  font-size: 0.72rem;
+  text-decoration: underline;
+  cursor: pointer;
+  align-self: center;
+`;
+
+const BundleAddRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 100px auto;
+  gap: 0.4rem;
+  align-items: center;
+
+  @media (max-width: 480px) {
+    grid-template-columns: 1fr;
+  }
+`;
+
+const BundleAddBtn = styled.button`
+  height: 42px;
+  padding: 0 0.75rem;
+  background: var(--border-gold, #E5C07B);
+  color: #22050C;
+  border: 2px solid #22050C;
+  font-family: var(--font-pixel-display);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
 `;
 
 const getTransactionFormState = (transaction) => ({
@@ -78,9 +156,15 @@ export const TransactionInfoPopUp = ({
 }) => {
   const [errorMessage, setErrorMessage] = useState("");
   const token = getStoredToken();
+  const { maskValue } = usePrivacyMode();
   const [isUpdateLoading, setIsUpdateLoading] = useState(false);
   const [isDeleteLoading, setIsDeleteLoading] = useState(false);
   const [scope, setScope] = useState("from_this_month");
+  const [bundleItems, setBundleItems] = useState([]);
+  const [showBundleForm, setShowBundleForm] = useState(false);
+  const [newItemDesc, setNewItemDesc] = useState("");
+  const [newItemAmount, setNewItemAmount] = useState("");
+  const [isBundleMutating, setIsBundleMutating] = useState(false);
 
   const [state, setState] = useState(() => getTransactionFormState(transaction));
 
@@ -88,6 +172,9 @@ export const TransactionInfoPopUp = ({
     setErrorMessage("");
     setScope("from_this_month");
     setState(getTransactionFormState(transaction));
+    setShowBundleForm(false);
+    setNewItemDesc("");
+    setNewItemAmount("");
   }, [transaction, showTransactionInfoPopUp]);
 
   const location = useLocation();
@@ -99,6 +186,82 @@ export const TransactionInfoPopUp = ({
     Boolean(transaction?.effective_from);
 
   const targetPeriod = resolveTargetPeriod(month, year, state.date);
+
+  useEffect(() => {
+    if (
+      !showTransactionInfoPopUp ||
+      !transaction?.id ||
+      isFixed ||
+      !token ||
+      !(Number(transaction?.items_count) > 0)
+    ) {
+      setBundleItems([]);
+      return;
+    }
+    let active = true;
+    getTransactionItems({ headers: { Authorization: token } }, transaction.id)
+      .then((rows) => {
+        if (active) setBundleItems(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setBundleItems([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showTransactionInfoPopUp, transaction?.id, transaction?.items_count, isFixed, token]);
+
+  const handleAddBundleItem = async () => {
+    const trimmed = newItemDesc.trim();
+    const parsed = parseBrlAmount(newItemAmount);
+    if (!trimmed || parsed === null) {
+      setErrorMessage("Informe descrição e valor válido (> 0) para o sub-item.");
+      return;
+    }
+    try {
+      setIsBundleMutating(true);
+      setErrorMessage("");
+      const updated = await addTransactionItem(
+        { headers: { Authorization: token } },
+        transaction.id,
+        { description: trimmed, amount: parsed, date: state.date }
+      );
+      setBundleItems(Array.isArray(updated?.items) ? updated.items : []);
+      if (updated?.amount !== undefined) {
+        setState((prev) => ({ ...prev, amount: updated.amount }));
+      }
+      setNewItemDesc("");
+      setNewItemAmount("");
+      setIsBundleMutating(false);
+      if (setUpdatePage) setUpdatePage((prev) => !prev);
+    } catch {
+      setIsBundleMutating(false);
+      setErrorMessage("Erro ao adicionar sub-item ao pacote.");
+    }
+  };
+
+  const handleRemoveBundleItem = async (itemId) => {
+    try {
+      setIsBundleMutating(true);
+      setErrorMessage("");
+      const updated = await deleteTransactionItem(
+        { headers: { Authorization: token } },
+        transaction.id,
+        itemId
+      );
+      setBundleItems(Array.isArray(updated?.items) ? updated.items : []);
+      if (updated?.amount !== undefined) {
+        setState((prev) => ({ ...prev, amount: updated.amount }));
+      }
+      setIsBundleMutating(false);
+      if (setUpdatePage) setUpdatePage((prev) => !prev);
+    } catch (err) {
+      setIsBundleMutating(false);
+      setErrorMessage(
+        err?.response?.data?.detail || "Erro ao remover sub-item."
+      );
+    }
+  };
 
   function handleChange(event) {
     const { name, value } = event.target;
@@ -335,6 +498,90 @@ export const TransactionInfoPopUp = ({
           >
             {isDeleteLoading ? <Loading /> : "Excluir Transação"}
           </StyledDeleteButton>
+
+          {!isFixed && (bundleItems.length > 0 || showBundleForm) && (
+            <BundleSection data-testid="bundle-items-section">
+              <StyledLabel>Itens do Pacote ({bundleItems.length})</StyledLabel>
+              {bundleItems.length > 0 && (
+                <BundleList>
+                  {bundleItems.map((item) => (
+                    <BundleRow key={item.id}>
+                      <BundleBadgeTag manual={item.source === "manual"}>
+                        {item.source === "manual" ? "Manual" : "Pluggy"}
+                      </BundleBadgeTag>
+                      <span
+                        style={{
+                          flex: 1,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {item.description}
+                      </span>
+                      <span style={{ color: "#E5C07B", fontWeight: 700, whiteSpace: "nowrap" }}>
+                        {maskValue(
+                          (Number(item.amount) || 0).toLocaleString("pt-BR", {
+                            style: "currency",
+                            currency: "BRL",
+                          })
+                        )}
+                      </span>
+                      {bundleItems.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={isBundleMutating}
+                          onClick={() => handleRemoveBundleItem(item.id)}
+                          title="Remover sub-item"
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "#D6BC8B",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                          }}
+                        >
+                          x
+                        </button>
+                      )}
+                    </BundleRow>
+                  ))}
+                </BundleList>
+              )}
+              <BundleAddRow>
+                <StyledInput
+                  aria-label="Descrição do sub-item"
+                  placeholder="Novo item manual..."
+                  value={newItemDesc}
+                  onChange={(e) => setNewItemDesc(e.target.value)}
+                />
+                <StyledInput
+                  aria-label="Valor do sub-item"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  value={newItemAmount}
+                  onChange={(e) => setNewItemAmount(e.target.value)}
+                />
+                <BundleAddBtn
+                  type="button"
+                  disabled={isBundleMutating}
+                  onClick={handleAddBundleItem}
+                >
+                  + Item
+                </BundleAddBtn>
+              </BundleAddRow>
+            </BundleSection>
+          )}
+
+          {!isFixed && bundleItems.length === 0 && !showBundleForm && (
+            <BundleMiniToggle
+              type="button"
+              onClick={() => setShowBundleForm(true)}
+            >
+              + Agrupar / Adicionar sub-itens
+            </BundleMiniToggle>
+          )}
         </div>
       </div>
     </RootPopUp>

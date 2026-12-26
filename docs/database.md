@@ -85,6 +85,7 @@ erDiagram
         int connector_id
         varchar connector_name
         timestamp last_synced_at
+        timestamp last_transactions_synced_at
         varchar last_sync_status
         text last_sync_error
         timestamp created_at
@@ -118,6 +119,40 @@ erDiagram
         timestamp updated_at
     }
 
+    transaction_items {
+        int id PK
+        int user_id FK
+        int transaction_id FK
+        int pluggy_transaction_id FK
+        text description
+        numeric amount
+        timestamp date
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    pluggy_transactions {
+        int id PK
+        int user_id FK
+        varchar pluggy_transaction_id
+        varchar pluggy_item_id
+        varchar pluggy_account_id
+        varchar account_type
+        varchar account_name
+        text description
+        text description_raw
+        numeric amount
+        varchar currency_code
+        timestamp date
+        varchar pluggy_status
+        varchar transaction_type
+        varchar operation_type
+        varchar review_status
+        int imported_transaction_id FK
+        timestamp created_at
+        timestamp updated_at
+    }
+
     fixed_transactions {
         int id PK
         int user_id FK
@@ -139,6 +174,11 @@ erDiagram
     users ||--o{ pluggy_items : "connects"
     users ||--o{ user_feature_flags : "configures"
     users ||--o{ transactions : "records"
+    pluggy_transactions |o--o{ transaction_items : "sources"
+    transactions ||--o{ transaction_items : "contains"
+    users ||--o{ transaction_items : "owns"
+    transactions |o--o{ pluggy_transactions : "imports"
+    users ||--o{ pluggy_transactions : "stages"
     users ||--o{ fixed_transactions : "schedules"
 ```
 
@@ -153,6 +193,8 @@ erDiagram
 | `pluggy_items` | `id` | `user_id -> users.id (CASCADE)` | `(user_id, pluggy_item_id)` | `pluggy_item_id`, `user_id` | `int` |
 | `user_feature_flags` | `(user_id, flag_key)` | `user_id -> users.id (CASCADE)` | — | `user_id` | `int` |
 | `transactions` | `id` | `user_id -> users.id (CASCADE)` | — | `user_id` | `int` |
+| `transaction_items` | `id` | `pluggy_transaction_id -> pluggy_transactions.id (SET NULL)`, `transaction_id -> transactions.id (CASCADE)`, `user_id -> users.id (CASCADE)` | — | `pluggy_transaction_id`, `transaction_id`, `user_id` | `int` |
+| `pluggy_transactions` | `id` | `imported_transaction_id -> transactions.id (SET NULL)`, `user_id -> users.id (CASCADE)` | `(user_id, pluggy_transaction_id)` | `imported_transaction_id`, `pluggy_account_id`, `pluggy_item_id`, `pluggy_transaction_id`, `review_status`, `user_id` | `int` |
 | `fixed_transactions` | `id` | `user_id -> users.id (CASCADE)` | — | `effective_from`, `effective_until`, `series_id`, `user_id` | `int` |
 
 <!-- SCHEMA:END -->
@@ -165,8 +207,10 @@ erDiagram
 - **`accounts` vs. `credit_cards` Separation:** Cash balances live exclusively in `accounts` (`accounts.balance`), while credit card liabilities live in `credit_cards` (`balance`, `credit_limit`, `available_credit_limit`, `balance_due_date`, `balance_close_date`). Credit card debt is never folded into `accounts.balance`.
 - **Account & Card Customization Overrides:** `accounts` and `credit_cards` store nullable `custom_name` and `custom_primary_color` overrides alongside the original synced fields (`bank_name`, `name`, `bank_id`). Pluggy sync updates provider fields without overwriting user customizations, and the shared `banks` catalog table is never mutated per user.
 - **Open Finance Sync & Feature Flags:** `pluggy_items` tracks connected Pluggy Item IDs and sync status/errors per user, while `user_feature_flags` gates rollout features (e.g., `pluggy_sync`) using a composite primary key `(user_id, flag_key)` (see [ADR-0001](./adr/0001-user-scoped-database-feature-flags.md) and [ADR-0002](./adr/0002-pluggy-transparent-hybrid-balance-sync.md)).
-- **`transactions` vs. `fixed_transactions`:**
-  - `transactions` holds dated variable records queried over `[month_start, next_month_start)` intervals and grouped by `(category_id, category)`.
+- **`transactions` vs. `fixed_transactions` vs. `pluggy_transactions` / `transaction_items`:**
+  - `transactions` holds dated variable records queried over `[month_start, next_month_start)` intervals and grouped by `(category_id, category)` — it is the single source of truth for category totals (zero double-counting).
+  - `transaction_items` holds unified bundle line items belonging to `transactions.id` (`ON DELETE CASCADE`), supporting both Pluggy-sourced rows (nullable `pluggy_transaction_id -> pluggy_transactions.id ON DELETE SET NULL`) and manual off-bank items (`pluggy_transaction_id IS NULL`).
+  - `pluggy_transactions` is the staging/inbox mirror of Pluggy `/v2/transactions` outflows (`UNIQUE (user_id, pluggy_transaction_id)`), with `review_status` in `("pending", "imported", "ignored")` and nullable `imported_transaction_id -> transactions.id (ON DELETE SET NULL)`.
   - `fixed_transactions` holds recurring monthly commitments versioned across time via `series_id`, `effective_from`, and `effective_until` validity slices.
 - **Shared Institution Metadata (`banks`):** Stores institution display name, `primary_color` (strict 3- or 6-digit hex), URL, and logo metadata referenced by `accounts.bank_id` and `credit_cards.bank_id`.
 
@@ -183,3 +227,4 @@ All migrations live in [`backend/alembic/versions/`](../backend/alembic/versions
 | `0003_credit_cards` | `0003_add_credit_cards.py` | `0002_pluggy_balance_sync` | Creates `credit_cards` table and adds `account_subtype` to `accounts`. |
 | `0004_account_customization` | `0004_add_account_customization.py` | `0003_credit_cards` | Adds nullable `custom_name` and `custom_primary_color` override columns to `accounts` and `credit_cards`. |
 | `0005_user_id_and_fks` | `0005_normalize_user_id_and_foreign_keys.py` | `0004_account_customization` | Converts `transactions.user_id` and `fixed_transactions.user_id` from `VARCHAR` to `INTEGER NOT NULL`, adds physical `FOREIGN KEY` constraints across all tables (`CASCADE` on `user_id`, `SET NULL` on `bank_id`), and drops dead Rails tables (`items`, `schema_migrations`, `ar_internal_metadata`). |
+| `0006_pluggy_tx_and_items` | `0006_add_pluggy_transactions_and_items.py` | `0005_user_id_and_fks` | Adds `pluggy_items.last_transactions_synced_at`, creates `pluggy_transactions` staging/inbox table (`UNIQUE (user_id, pluggy_transaction_id)`), and creates unified `transaction_items` bundle table (`pluggy_transaction_id` nullable for manual items). |

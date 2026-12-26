@@ -7,7 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import Settings, settings
 from app.database import init_db
 from app.rate_limit import InMemoryRateLimitStore, RateLimitMiddleware, RateLimitStore
-from app.routers import accounts, auth, banks, fixed_transactions, transactions, users
+from app.routers import (
+    accounts,
+    auth,
+    banks,
+    fixed_transactions,
+    pending_transactions,
+    transactions,
+    users,
+)
 from app.services.pluggy_client import PluggyClient, build_pluggy_client
 
 
@@ -70,6 +78,8 @@ def create_app(
     application.include_router(users.router)
     application.include_router(accounts.router)
     application.include_router(banks.router)
+    # Registrado antes de transactions.router para que /transactions/pending/* tenha precedência sobre /{transaction_id}
+    application.include_router(pending_transactions.router)
     application.include_router(transactions.router)
     application.include_router(fixed_transactions.router)
 

@@ -317,4 +317,78 @@ test.describe("Expenses, Category Details, and Modals", () => {
     await page.goto("/expenses/custos-fixos?month=12&year=2026");
     await expect(page.getByText("Academia Mensal")).toBeVisible();
   });
+
+  test("Pending inbox banner navigates to /expenses/pending and bundles items", async ({
+    page,
+  }) => {
+    await setupMockApi(page, {
+      pendingTransactions: [
+        {
+          id: 501,
+          pluggy_transaction_id: "ptx-501",
+          pluggy_item_id: "item-1",
+          pluggy_account_id: "acc-1",
+          account_type: "CREDIT",
+          account_name: "Nubank Crédito",
+          description: "Uber Ida Bar",
+          amount: 22.5,
+          date: "2026-12-12T22:00:00",
+          pluggy_status: "POSTED",
+          review_status: "pending",
+        },
+        {
+          id: 502,
+          pluggy_transaction_id: "ptx-502",
+          pluggy_item_id: "item-1",
+          pluggy_account_id: "acc-1",
+          account_type: "BANK",
+          account_name: "Nubank Conta",
+          description: "PIX Bar",
+          amount: 40.0,
+          date: "2026-12-12T23:00:00",
+          pluggy_status: "PENDING",
+          review_status: "pending",
+        },
+      ],
+    });
+
+    await page.goto("/expenses");
+    await expect(page.getByTestId("pending-inbox-banner")).toBeVisible();
+    await expect(page.getByText("2 transações pendentes")).toBeVisible();
+
+    await page.getByRole("button", { name: "Revisar" }).click();
+    await expect(page).toHaveURL(/\/expenses\/pending$/);
+    await expect(page.getByText("Uber Ida Bar")).toBeVisible();
+    await assertZeroOverflowAtViewports(page, LAYOUT_VIEWPORTS);
+
+    await page.getByLabel("Selecionar Uber Ida Bar").check();
+    await page.getByLabel("Selecionar PIX Bar").check();
+    await expect(page.getByTestId("pending-selection-bar")).toBeVisible();
+
+    await page.getByRole("button", { name: "Agrupar" }).click();
+    await expect(page.getByRole("heading", { name: "Agrupar em Pacote" })).toBeVisible();
+    await assertInputsAntiZoom(page);
+    await page.locator("#bundle-desc").fill("Saída Sexta");
+    await page.locator("#bundle-category").selectOption("Alimentos e bebidas");
+    await page.getByRole("button", { name: "+ Criar Pacote" }).click();
+
+    await expect(page.getByText("Tudo em dia!")).toBeVisible();
+
+    await page.goto("/expenses/11000000?month=12&year=2026");
+    const bundleCard = page
+      .locator('[title="Clique para ver detalhes / ações"]')
+      .filter({ hasText: "Saída Sexta" });
+    await expect(bundleCard).toBeVisible();
+    await expect(bundleCard).toContainText("2 itens");
+
+    await bundleCard.click();
+    await bundleCard.locator('[title="Editar transação"]').click();
+    await expect(page.getByTestId("bundle-items-section")).toBeVisible();
+    await expect(page.getByText("Itens do Pacote (2)")).toBeVisible();
+
+    await page.getByLabel("Descrição do sub-item").fill("Gorjeta dinheiro");
+    await page.getByLabel("Valor do sub-item").fill("7,50");
+    await page.getByRole("button", { name: "+ Item" }).click();
+    await expect(page.getByText("Itens do Pacote (3)")).toBeVisible();
+  });
 });

@@ -118,6 +118,21 @@ export const TransactionMeta = styled.span`
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  flex-wrap: wrap;
+`;
+
+export const BundleBadge = styled.span`
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.35rem;
+  background: var(--bg-surface, #380916);
+  border: 1px solid var(--border-gold, #E5C07B);
+  color: var(--border-gold, #E5C07B);
+  font-family: var(--font-pixel-mono, 'IBM Plex Mono', monospace);
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
 `;
 
 export const AmountText = styled.span`

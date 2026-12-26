@@ -1,17 +1,20 @@
-from datetime import date as DateType, datetime
+from datetime import date as DateType, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, select
 
 from app.config import settings
 from app.feature_flags import FeatureFlag, is_feature_enabled
-from app.models import Account, Bank, CreditCard, PluggyItem, User, utc_now
+from app.models import Account, Bank, CreditCard, PluggyItem, PluggyTransaction, User, utc_now
 from app.services.pluggy_client import PluggyClient, PluggyError
 
 _GENERIC_PROXY_CONNECTOR_NAMES = {"meupluggy", "meu pluggy"}
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 _HEX_COLOR_RE = re.compile(r"^(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
+_BRT_TZ = ZoneInfo("America/Sao_Paulo")
 
 
 def _sanitize_hex_color(value: Any) -> str | None:
@@ -63,6 +66,71 @@ def _parse_optional_float(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _parse_optional_decimal(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        dec = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not dec.is_finite():
+        return None
+    return dec
+
+
+def _parse_pluggy_local_datetime(value: Any) -> datetime | None:
+    """Converte timestamps ISO UTC da Pluggy para datetime naive em America/Sao_Paulo."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            return value.astimezone(_BRT_TZ).replace(tzinfo=None)
+        return value
+    if isinstance(value, DateType):
+        return datetime(value.year, value.month, value.day)
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) == 10 and _ISO_DATE_PREFIX_RE.match(cleaned):
+            try:
+                parsed_date = DateType.fromisoformat(cleaned)
+                return datetime(parsed_date.year, parsed_date.month, parsed_date.day)
+            except ValueError:
+                return None
+        normalized = f"{cleaned[:-1]}+00:00" if cleaned.endswith("Z") else cleaned
+        try:
+            dt = datetime.fromisoformat(normalized)
+            if dt.tzinfo is not None:
+                return dt.astimezone(_BRT_TZ).replace(tzinfo=None)
+            return dt
+        except ValueError:
+            match = _ISO_DATE_PREFIX_RE.match(cleaned)
+            if not match:
+                return None
+            try:
+                parsed_date = DateType.fromisoformat(match.group(1))
+                return datetime(parsed_date.year, parsed_date.month, parsed_date.day)
+            except ValueError:
+                return None
+    return None
+
+
+def _is_expense_outflow(raw_tx: dict[str, Any], account_type: str, raw_amount: Decimal) -> bool:
+    """Fase 1: mantém apenas saídas (DEBIT), excluindo entradas CREDIT e PAGAMENTO_FATURA."""
+    op_type = (_clean_text(raw_tx.get("operationType")) or "").upper()
+    if op_type == "PAGAMENTO_FATURA":
+        return False
+    tx_type = (_clean_text(raw_tx.get("type")) or "").upper()
+    if tx_type == "CREDIT":
+        return False
+    if tx_type == "DEBIT":
+        return raw_amount != 0
+    if account_type == "BANK":
+        return raw_amount < 0
+    return raw_amount > 0
 
 
 def format_synced_account_name(
@@ -369,3 +437,200 @@ def sync_user_accounts_if_needed(
     if not is_feature_enabled(session, user.id, FeatureFlag.PLUGGY_SYNC):
         return
     sync_user_accounts(session, user.id, client, only_if_stale=True)
+
+
+def sync_pluggy_item_transactions(
+    session: Session,
+    pluggy_item: PluggyItem,
+    client: PluggyClient,
+    *,
+    lookback_days: int = 30,
+    overlap_days: int = 2,
+    today_brt: DateType | None = None,
+) -> int:
+    """Sincroniza saídas BANK e CREDIT de um PluggyItem para `pluggy_transactions` (Inbox)."""
+    accounts = list(
+        session.exec(
+            select(Account).where(
+                Account.user_id == pluggy_item.user_id,
+                Account.pluggy_item_id == pluggy_item.pluggy_item_id,
+            )
+        ).all()
+    )
+    credit_cards = list(
+        session.exec(
+            select(CreditCard).where(
+                CreditCard.user_id == pluggy_item.user_id,
+                CreditCard.pluggy_item_id == pluggy_item.pluggy_item_id,
+            )
+        ).all()
+    )
+
+    sources: list[tuple[str, str, str]] = []
+    seen_account_ids: set[str] = set()
+    for acc in accounts:
+        if not acc.pluggy_account_id or acc.pluggy_account_id in seen_account_ids:
+            continue
+        seen_account_ids.add(acc.pluggy_account_id)
+        label = _clean_text(acc.custom_name) or _clean_text(acc.bank_name) or "Conta"
+        sources.append((acc.pluggy_account_id, "BANK", label))
+
+    for card in credit_cards:
+        if not card.pluggy_account_id or card.pluggy_account_id in seen_account_ids:
+            continue
+        seen_account_ids.add(card.pluggy_account_id)
+        label = _clean_text(card.custom_name) or _clean_text(card.name) or "Cartão de Crédito"
+        sources.append((card.pluggy_account_id, "CREDIT", label))
+
+    resolved_today = today_brt or datetime.now(_BRT_TZ).date()
+    date_from: str | None = None
+    created_at_from: str | None = None
+    if pluggy_item.last_transactions_synced_at is None:
+        date_from = (resolved_today - timedelta(days=lookback_days)).isoformat()
+    else:
+        cursor_dt = pluggy_item.last_transactions_synced_at - timedelta(days=overlap_days)
+        created_at_from = cursor_dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    now = utc_now()
+    synced_count = 0
+
+    for pluggy_account_id, account_type, account_name in sources:
+        raw_transactions = client.list_transactions(
+            pluggy_account_id,
+            created_at_from=created_at_from,
+            date_from=date_from,
+        )
+        for raw_tx in raw_transactions:
+            raw_tx_id = raw_tx.get("id")
+            if raw_tx_id is None or not str(raw_tx_id).strip():
+                continue
+            pluggy_tx_id = str(raw_tx_id).strip()
+
+            raw_amount = _parse_optional_decimal(raw_tx.get("amount"))
+            if raw_amount is None:
+                continue
+            if not _is_expense_outflow(raw_tx, account_type, raw_amount):
+                continue
+
+            tx_dt = _parse_pluggy_local_datetime(raw_tx.get("date"))
+            if tx_dt is None or tx_dt.date() > resolved_today:
+                continue
+
+            positive_amount = abs(raw_amount).quantize(Decimal("0.01"))
+            if positive_amount <= 0:
+                continue
+
+            description = _clean_text(raw_tx.get("description"))
+            description_raw = _clean_text(raw_tx.get("descriptionRaw"))
+            currency_code = _clean_text(raw_tx.get("currencyCode")) or "BRL"
+            pluggy_status = _clean_text(raw_tx.get("status"))
+            tx_type = _clean_text(raw_tx.get("type"))
+            op_type = _clean_text(raw_tx.get("operationType"))
+
+            existing = session.exec(
+                select(PluggyTransaction).where(
+                    PluggyTransaction.user_id == pluggy_item.user_id,
+                    PluggyTransaction.pluggy_transaction_id == pluggy_tx_id,
+                )
+            ).first()
+
+            if existing is None:
+                row = PluggyTransaction(
+                    user_id=pluggy_item.user_id,
+                    pluggy_transaction_id=pluggy_tx_id,
+                    pluggy_item_id=pluggy_item.pluggy_item_id,
+                    pluggy_account_id=pluggy_account_id,
+                    account_type=account_type,
+                    account_name=account_name,
+                    description=description or description_raw or "Transação Pluggy",
+                    description_raw=description_raw,
+                    amount=positive_amount,
+                    currency_code=currency_code,
+                    date=tx_dt,
+                    pluggy_status=pluggy_status,
+                    transaction_type=tx_type,
+                    operation_type=op_type,
+                    review_status="pending",
+                    imported_transaction_id=None,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(row)
+            else:
+                # Atualiza metadados brutos sem jamais sobrescrever review_status ou imported_transaction_id
+                existing.account_name = account_name
+                existing.description = description or description_raw or existing.description
+                existing.description_raw = description_raw or existing.description_raw
+                existing.amount = positive_amount
+                existing.currency_code = currency_code
+                existing.date = tx_dt
+                existing.pluggy_status = pluggy_status
+                existing.transaction_type = tx_type
+                existing.operation_type = op_type
+                existing.updated_at = now
+                session.add(existing)
+
+            synced_count += 1
+
+    pluggy_item.last_transactions_synced_at = now
+    pluggy_item.updated_at = now
+    session.add(pluggy_item)
+    session.commit()
+    return synced_count
+
+
+def sync_user_pending_transactions(
+    session: Session,
+    user_id: int,
+    client: PluggyClient,
+    *,
+    only_if_stale: bool = False,
+    ttl_seconds: int | None = None,
+) -> dict[str, Any]:
+    """Sincroniza transações pendentes para todos os PluggyItems do usuário; registra erros por item."""
+    effective_ttl = settings.PLUGGY_SYNC_TTL_SECONDS if ttl_seconds is None else ttl_seconds
+    items = list(
+        session.exec(
+            select(PluggyItem)
+            .where(PluggyItem.user_id == user_id)
+            .order_by(PluggyItem.id)
+        ).all()
+    )
+
+    synced_items = 0
+    synced_transactions = 0
+    errors: list[dict[str, str]] = []
+    now = utc_now()
+
+    for item in items:
+        if only_if_stale and item.last_transactions_synced_at is not None:
+            elapsed = (now - item.last_transactions_synced_at).total_seconds()
+            if elapsed < effective_ttl:
+                continue
+
+        pluggy_item_id = item.pluggy_item_id
+        try:
+            synced_transactions += sync_pluggy_item_transactions(session, item, client)
+            synced_items += 1
+        except PluggyError as exc:
+            session.rollback()
+            errors.append({"pluggy_item_id": pluggy_item_id, "error": str(exc)})
+
+    return {
+        "synced_items": synced_items,
+        "synced_transactions": synced_transactions,
+        "errors": errors,
+    }
+
+
+def sync_user_pending_transactions_if_needed(
+    session: Session,
+    user: User,
+    client: PluggyClient | None,
+) -> None:
+    """Hook de borda para endpoints de Inbox: auto-sync apenas com flag e itens stale."""
+    if client is None or user.id is None:
+        return
+    if not is_feature_enabled(session, user.id, FeatureFlag.PLUGGY_SYNC):
+        return
+    sync_user_pending_transactions(session, user.id, client, only_if_stale=True)
